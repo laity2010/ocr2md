@@ -260,6 +260,52 @@ def report_records(root):
     print('FEDERAL_BUILD_RECORD_STATUS',len(starts),len(ends),'OPEN_OR_UNREGISTERED',open_count)
     return open_count
 
+def failed_release_attempt(tree,start,sha):
+    """A real, completed, nonzero release attempt after the candidate commit.
+    Existing RUN events have no candidate field, so bind to the open ID and
+    the commit time. Never infer failure from an OPEN or a missing exit.
+    """
+    committed=int(git(tree,'show','-s','--format=%ct',sha))
+    runs=[e for e in events(tree) if e['id']==start['id'] and
+          re.search(r'(?:^|[-_])(?:release|publish)(?:[-_]|$)',e.get('phase',''),re.I)]
+    attempts=[e for e in runs if e['event']=='RUN_START' and
+              datetime.datetime.fromisoformat(e['utc']).timestamp()>=committed]
+    if not attempts:raise GateError('已提交候选缺少实际发布尝试记录')
+    latest=max(attempts,key=lambda e:e['utc'])
+    exits=[e for e in runs if e['event']=='RUN_EXIT' and e.get('step')==latest['step'] and
+           e.get('phase')==latest['phase'] and e['utc']>=latest['utc']]
+    if len(exits)!=1 or type(exits[0].get('exit_code')) is not int or exits[0]['exit_code']==0:
+        raise GateError('最近发布尝试尚无明确非零退出；不得关闭为BLOCKED')
+    return exits[0]
+
+
+def retained_release(tree,root,sha,url):
+    """Verify the old published identity rather than claim a failed release.
+    Reuse the existing manifest / release.json and HTTPS identity contracts.
+    """
+    if not url or not url.startswith('https://'):raise GateError('需实际HTTPS旧版入口核验')
+    if tree.parent.name=='labs' and tree.parent.parent==root:
+        path=root/'release/release-manifest.json'
+        item=json.loads(path.read_text())['modules'][tree.name]
+        retained=item.get('sourceCommit')
+        if not isinstance(retained,str) or not SHA.fullmatch(retained) or retained==sha:
+            raise GateError('旧版manifest无有效不同SHA；不得按未发布关闭')
+        p=subprocess.run(['curl','-fsS','--max-time','20','-D','-','-o',os.devnull,url],text=True,capture_output=True)
+        headers=re.findall(r'^x-ocr2md-(?:lab-)?commit:\s*([0-9a-f]{40})\s*$',p.stdout,re.I|re.M)
+        if p.returncode or headers!=[retained]:raise GateError('旧版线上SHA与manifest不符或不可读')
+        return {'retained_online_commit':retained,'retained_version':item.get('version'),
+                'retained_manifest_sha256':hashlib.sha256(path.read_bytes()).hexdigest(),'url':url}
+    if tree.name=='main' and tree.parent==root:
+        local=json.loads((tree/'.v6/release/release.json').read_text())
+        retained=local.get('commit')
+        if not isinstance(retained,str) or not SHA.fullmatch(retained) or retained==sha:
+            raise GateError('Main旧版无有效不同SHA；不得按未发布关闭')
+        q=subprocess.run(['curl','-fsS','--max-time','20',url.rstrip('/')+'/release.json'],text=True,capture_output=True)
+        if q.returncode or json.loads(q.stdout)!=local:raise GateError('Main旧版线上身份不符或不可读')
+        return {'retained_online_commit':retained,'retained_version':local['version'],'url':url}
+    raise GateError('未登记正式发布入口的工作树不可按发布失败终止')
+
+
 def finish(tree,root,result,evidence,commit=None,remote_ref=None,url=None):
     if not evidence.strip():raise GateError('终止必须提供实际证据')
     with record_lock(tree):
@@ -273,9 +319,24 @@ def finish(tree,root,result,evidence,commit=None,remote_ref=None,url=None):
                 raise GateError('无源码变化的PASS需要实际成功命令证据')
         else:
             msg=git(tree,'show','-s','--format=%B',sha);data=validate(msg,tree)
-            if commit_record(tree,data,msg,commit=sha,require_open=True)['id']!=start['id'] or data['结果']!=result:
+            if commit_record(tree,data,msg,commit=sha,require_open=True)['id']!=start['id']:
+                raise GateError('终止记录与构建提交不符')
+            # The immutable commit records acceptance at commit time. A later
+            # failed release is a distinct lifecycle outcome, not a rewritten
+            # commit or a successful publication. Only this narrow exception
+            # may close a PASS/REQUIRED candidate as BLOCKED/FORBIDDEN.
+            post_commit_blocked=(result=='BLOCKED' and data['结果']=='PASS' and data['发布']=='REQUIRED')
+            if data['结果']!=result and not post_commit_blocked:
                 raise GateError('终止状态与构建提交不符')
-            release=data['发布'];remote=remote_ref or start['branch']
+            release='FORBIDDEN' if post_commit_blocked else data['发布'];remote=remote_ref or start['branch']
+            if post_commit_blocked:
+                if not remote_ref or not remote_ref.startswith('refs/heads/'):
+                    raise GateError('发布失败须提供独立远端证据分支')
+                failed=failed_release_attempt(tree,start,sha)
+                release_identity.update(retained_release(tree,root,sha,url),
+                    commit_result=data['结果'],commit_release=data['发布'],
+                    failed_release_step=failed['step'],failed_release_phase=failed['phase'],
+                    failed_release_exit_code=failed['exit_code'])
             if result=='PASS' and remote!=start['branch']:raise GateError('正常构建须同步原州分支')
             if result!='PASS' and remote in active_refs(root):raise GateError('失败证据须保存到独立远端分支')
             actual=git(tree,'ls-remote','origin',remote).split()
