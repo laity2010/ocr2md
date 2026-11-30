@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"2e634e7b048041f3b1478b6750899478","branch":"refs/heads/experiment/lab-translation","baseline":"9947e82700edf839f02060f6d0c0845cfcf29c80","event":"START","utc":"2026-11-30T09:29:02.766365+00:00","wp":"WP07D2","goal":"待译州退役transm UI及写入接口，仅保留公开只读translation/load及原待译生产；提供公开410退役回执供新州单写入门禁；不修改任何数据库或其他Lab。","retrospective":false}
