@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"1f71fd4283704e37bd05f1767a6ed35e","branch":"refs/heads/experiment/lab-transm","baseline":"eab117a2c922d34f1eaff972bd6729c2f7eccfd3","event":"START","utc":"2026-11-30T08:56:49.762963+00:00","wp":"WP07C","goal":"空框接入已验收transm/load/preview/import，复用原导航弹窗及AG列，现有服务仍为唯一后端；不建平行表、不接待译生产或仲裁，不修改其他州。","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"1f71fd4283704e37bd05f1767a6ed35e","branch":"refs/heads/experiment/lab-transm","baseline":"eab117a2c922d34f1eaff972bd6729c2f7eccfd3","event":"RUN_START","utc":"2026-11-30T08:58:41.132135+00:00","phase":"wp07c-reuse","step":"24d287fafb874eb2adc25b0b20bcfd01"}
