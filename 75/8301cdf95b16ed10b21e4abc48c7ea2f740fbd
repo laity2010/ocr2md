@@ -19,3 +19,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"f71553961bce45ad8dfe644ab1377995","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"f71553961bce45ad8dfe644ab1377995","branch":"refs/heads/experiment/lab-translation","baseline":"758301cdf95b16ed10b21e4abc48c7ea2f740fbd","event":"RUN_START","utc":"2026-11-30T07:20:23.134637+00:00","phase":"wp06br-acceptance","step":"19e60666948c41bb8d117e33d926a8fe"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"f71553961bce45ad8dfe644ab1377995","branch":"refs/heads/experiment/lab-translation","baseline":"758301cdf95b16ed10b21e4abc48c7ea2f740fbd","event":"RUN_EXIT","utc":"2026-11-30T07:22:33.066669+00:00","phase":"wp06br-acceptance","step":"19e60666948c41bb8d117e33d926a8fe","exit_code":0}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"f71553961bce45ad8dfe644ab1377995","branch":"refs/heads/experiment/lab-translation","baseline":"758301cdf95b16ed10b21e4abc48c7ea2f740fbd","event":"RUN_START","utc":"2026-11-30T07:23:51.258854+00:00","phase":"wp06br-release","step":"8153a638568147a28d1a4e57b9881d6a"}
