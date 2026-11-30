@@ -24,7 +24,7 @@
 #workspace .transm-comparison-stack{display:flex;flex-direction:column;height:100%;width:100%;min-width:0;min-height:0;overflow:auto;gap:3px;background:#52605a}
 #workspace .transm-comparison-stack>.sentence-pane{flex:1 1 0;min-height:80px;overflow:hidden}
 
-/* Character changes only: additions in corrected text, deletions in original text. */
+/* Four diff colors in corrected text only; deletion is a view-only widget. */
 #workspace .transm-correction-added{background:#416342;color:#d9ffc0;border-radius:2px;font-weight:600;box-decoration-break:clone}
 #workspace .transm-correction-removed{background:#573c39;color:#e69875;text-decoration:line-through;border-radius:2px;white-space:pre-wrap}
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createComparison} from '../ui/translation/comparison.js';
+import {createAdoptionSession} from '../ui/translation/adoption-session.js';
 test('full RAW, MDLine focus, current AI refill and missing sentences',()=>{
  const src=[{source_line:1,sentence_index:0,raw:'A $x$. ',protected:[{from:2,to:5,text:'$x$',kind:'math'}],translatable:true},{source_line:1,sentence_index:1,raw:'B.\n\n',protected:[],translatable:true},{source_line:2,sentence_index:0,raw:'#\n',protected:[{from:0,to:2,text:'#\n',kind:'structure'}],translatable:false}];
  const r=(AI_ID,sentence_index,corrected,stale=false)=>({source_line:1,sentence_index,AI_ID,corrected,stale});
@@ -47,7 +48,7 @@ test('consensus is per sentence, missing and historical answers do not vote',()=
  assert.deepEqual([...v.disputed],[1]);
 });
 
-test('two clean review sections with original-position deletion marks and distinct Unicode apostrophes',()=>{
+test('corrected section contains all diff marks, identical raw below, disputed initialization and apostrophe switching',()=>{
  const raw="## Bufet's Alpha\n\n";
  const source=[{source_line:1,sentence_index:0,raw,protected:[],translatable:true}];
  const v=createComparison(source,[{source_line:1,sentence_index:0,AI_ID:'muse',corrected:"## Buffett's Alpha\n\n"},{source_line:1,sentence_index:0,AI_ID:'gemini',corrected:"## Buffett’s Alpha\n\n"},{source_line:1,sentence_index:0,AI_ID:'gpt',corrected:"## Buffett's Alpha\n\n"}]);
@@ -56,13 +57,28 @@ test('two clean review sections with original-position deletion marks and distin
  assert.equal(review.text.slice(review.correctedFrom,review.correctedTo),v.candidate('gemini',1));
  assert.equal(review.text.slice(review.originalFrom),raw);
  assert.deepEqual(review.numbers,[null,1,2,null,1,2,3]);
- assert.equal(review.marks.filter(m=>m.kind==='removed-original').map(m=>review.text.slice(m.from,m.to)).join(''),"'");
+ assert.equal(review.marks.filter(m=>m.kind==='removed').map(m=>m.text).join(''),"'");
  assert(review.marks.filter(m=>m.kind==='added').every(m=>m.from>=review.correctedFrom&&m.to<=review.correctedTo));
- assert(review.marks.filter(m=>m.kind==='removed-original').every(m=>m.from>=review.originalFrom));
+ assert(review.marks.filter(m=>m.kind==='removed').every(m=>m.pos>=review.correctedFrom&&m.pos<=review.correctedTo));
  assert.strictEqual(v.reviewDisplay('gemini',1),review);
  const other=v.reviewDisplay('muse',1);
- assert.equal(other.marks.filter(m=>m.kind==='removed-original').length,0);
+ assert.equal(other.marks.filter(m=>m.kind==='removed').length,0);
+ for(const ai of v.aiIDs){const x=v.reviewDisplay(ai,1);assert.equal(x.text.slice(x.originalFrom),raw);assert(x.marks.filter(m=>m.kind!=='label').every(m=>(m.kind==='removed'?m.pos:m.to)<=x.correctedTo));}
  assert.equal(v.projectFinal(false,new Map([['1:0','gemini']])).text,"## Buffett’s Alpha\n\n");
+ // A 2-of-3 majority is not unanimity. A fresh review must start with RAW.
+ const ses=createAdoptionSession(v);
+ assert.equal(v.disputed.has(1),true);
+ assert.equal(v.resolveSentence(1,0).reason,'disputed');
+ assert.equal(ses.project(false).text,raw);
+ assert.equal(ses.project(true).text,raw);
+ for(const ai of v.aiIDs)assert.equal(ses.state(1,ai).checked,false);
+ ses.adopt(1,'muse',true);assert.equal(ses.project(false).text,"## Buffett's Alpha\n\n");
+ ses.adopt(1,'gemini',true);assert.equal(ses.project(false).text,"## Buffett’s Alpha\n\n");
+ ses.adopt(1,'gemini',false);assert.equal(ses.project(false).text,raw);
+ const saved=createAdoptionSession(v,{rows:[{source_line:1,sentence_index:0,AI_ID:'gemini',adopted_corrected:1}]});
+ assert.equal(saved.project(false).text,"## Buffett’s Alpha\n\n");
+ assert.equal(saved.state(1,'gemini').checked,true);assert.equal(saved.pending(),false);
+ ses.dispose();saved.dispose();
 });
 test('review retains the complete original despite missing answers, protected spans, and multi-sentence offsets',()=>{
  const raw='A $x$. B😀!\n';
@@ -72,9 +88,9 @@ test('review retains the complete original despite missing answers, protected sp
  const g=v.reviewDisplay('gpt',1),m=v.reviewDisplay('muse',1);
  assert.equal(g.text.slice(g.correctedFrom,g.correctedTo),'AA $x$. B!\n');
  assert.equal(g.text.slice(g.originalFrom),raw);
- assert.deepEqual(g.marks.filter(x=>x.kind==='removed-original').map(x=>g.text.slice(x.from,x.to)),['😀']);
+ assert.deepEqual(g.marks.filter(x=>x.kind==='removed').map(x=>x.text),['😀']);
  assert.equal(m.text.slice(m.correctedFrom,m.correctedTo),'A $x$. 〔缺失句 1〕');
  assert.equal(m.text.slice(m.originalFrom),raw);
- assert.equal(m.marks.filter(x=>x.kind==='removed-original').length,0);
+ assert.equal(m.marks.filter(x=>x.kind==='removed').length,0);
  assert.deepEqual(m.numbers,[null,1,null,1,2]);
 });

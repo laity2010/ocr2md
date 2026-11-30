@@ -135,9 +135,13 @@ try{
        const corrected=id==='gpt'?'Heading abc.':id==='muse'?'Heading abc?':'Heading ab?';
        assert.deepEqual(await pane.locator('.cm-line.transm-review-section-label').allTextContents(),['校正句','原句']);
        assert.equal(await pane.locator('.cm-content').evaluate(el=>el.cmTile.root.view.state.doc.toString()),'校正句\n'+corrected+'\n原句\nHeding! abc?\n');
-       assert.deepEqual(await pane.locator('.cm-line').allTextContents(),['校正句',corrected,'原句','Heding! abc?','']);
-       assert.equal(await pane.locator('.cm-line').nth(1).locator('.transm-correction-removed').count(),0);
-       assert.equal(await pane.locator('.cm-line').nth(3).locator('.transm-correction-added').count(),0);
+       const lines=pane.locator('.cm-line');
+       assert.equal(await lines.nth(1).evaluate(el=>{const copy=el.cloneNode(true);copy.querySelectorAll('.transm-correction-removed').forEach(n=>n.remove());return copy.textContent;}),corrected);
+       assert.equal(await lines.nth(3).textContent(),'Heding! abc?');
+       assert.equal(await lines.nth(3).locator('.transm-correction-added,.transm-correction-removed').count(),0);
+       assert.equal(await lines.nth(1).locator('.transm-correction-removed').count(),id==='muse'?1:2);
+       assert.equal(await lines.nth(1).locator('.transm-correction-removed').first().evaluate(el=>getComputedStyle(el).textDecorationLine),'line-through');
+       assert.equal(await pane.getByRole('checkbox',{name:'采用 '+id}).isChecked(),false);
        assert.equal(await marks('added','agreed').textContent(),'a');
        assert.equal(await marks('removed','agreed').textContent(),'!');
        assert.equal(await marks('added','agreed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(65, 99, 66)');

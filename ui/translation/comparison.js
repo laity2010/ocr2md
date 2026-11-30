@@ -1,5 +1,5 @@
 import {template,refill} from './refill.js';
-import {correctionReview} from './correction-diff.js';
+import {correctionConsensus} from './correction-diff.js';
 // Ephemeral projection only: original text and current answers are immutable.
 export function createComparison(sourceRows,answers){
  const lines=[],byLine=new Map(),sentences=new Map(),byAI=new Map();
@@ -94,21 +94,18 @@ export function createComparison(sourceRows,answers){
  function candidateDisplay(ai,id){
   const line=byLine.get(id);if(!line)return {text:'',marks:[]};
   if(cachedLine!==line){
-   const displays=new Map(aiIDs.map(id=>[id,{text:'',marks:[],originalMarks:[]}]));
-   let rawOffset=0;
+   const displays=new Map(aiIDs.map(id=>[id,{text:'',marks:[]}]));
    for(const r of line.sentences){
     const key=r.source_line+':'+r.sentence_index;
     const answers=aiIDs.map(ai=>r.translatable?byAI.get(ai).get(key):undefined);
-    const consensus=r.translatable?correctionReview(r.raw,answers):[];
+    const consensus=r.translatable?correctionConsensus(r.raw,answers):[];
     for(const [i,id] of aiIDs.entries()){
      const display=displays.get(id),answer=answers[i],offset=display.text.length;
      if(answer!==undefined){
-      for(const mark of consensus[i].marks)display.marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
-      for(const mark of consensus[i].originalMarks)display.originalMarks.push({...mark,from:mark.from+rawOffset,to:mark.to+rawOffset});
+      for(const mark of consensus[i])display.marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
       display.text+=answer;
      }else display.text+=r.translatable?'〔缺失句 '+r.sentence_index+'〕':r.raw;
     }
-    rawOffset+=r.raw.length;
    }
    const original=text.slice(line.from,line.to);
    for(const display of displays.values()){
@@ -117,8 +114,10 @@ export function createComparison(sourceRows,answers){
     const beforeOriginal=header+display.text+(display.text.endsWith('\n')?'':'\n');
     const originalLabel=beforeOriginal.length,originalFrom=originalLabel+divider.length;
     const reviewText=beforeOriginal+divider+original;
-    const marks=[{kind:'label',pos:0},...display.marks.filter(m=>m.kind==='added').map(m=>({...m,from:m.from+correctedFrom,to:m.to+correctedFrom})),
-      {kind:'label',pos:originalLabel},...display.originalMarks.map(m=>({...m,from:m.from+originalFrom,to:m.to+originalFrom}))];
+    // All diff annotations belong to the corrected section. Deletions
+    // are view-only widgets: neither candidate nor raw text is mutated.
+    const marks=[{kind:'label',pos:0},...display.marks.map(m=>m.kind==='added'?{...m,from:m.from+correctedFrom,to:m.to+correctedFrom}:{...m,pos:m.pos+correctedFrom}),
+      {kind:'label',pos:originalLabel}];
     // Section labels are display-only; gutter numbers restart in each section.
     const numbers=[null,...display.text.split('\n').slice(0,display.text.endsWith('\n')?-1:undefined).map((_,i)=>i+1),null,...original.split('\n').map((_,i)=>i+1)];
     display.review={text:reviewText,marks,numbers,correctedFrom,correctedTo,originalFrom};
