@@ -47,3 +47,9 @@
 ## WP07E2B · 首 AI 窗颜色图例
 
 仅在左侧首个实际 AI 窗工具栏显示一份四色图例，随 AI_ID 排序和名单变化转移；无 AI 占位时不显示。复用 WP07E2A 已有四色样式类，不另配色、不修改共识算法、布局分组、筛选、接口或表。窄窗图例可换行，保留 AI 标识和采用控件。浏览器验收检查两/三 AI 动态切换、首 AI 由 gpt 变为 gemini 时图例唯一性及实际四个背景色。
+
+## WP07E3A · 最终原句派生 API
+
+当前核验快照 createComparison(sourceRows, answers) 增加 resolveSentence(sourceLine, sentenceIndex, adoptedAI=null) 和 finalOutput(adoptions=new Map())。以句为单位：至少两位有效 AI 且全部有完整、结构有效的同一整句校正时自动采用；其余情况采用人工指定的有效答卷，未采用或不可用则沿用 raw。非翻译元素原样输出，旧指纹不投票；保护文本由现有 refill 恢复。为避免破坏 MDLine，改动句首尾空白、换行或换行后缩进的候选不进入最终输出（structure-mismatch），不改写候选或猜测修复。无变化为 original；其余输出标记 consensus/adopted/original 及回退原因。
+
+adoptions 是当前快照的内存 Map，键 source_line:sentence_index，值 AI_ID；未给或移除键即恢复自动规则。跨快照持久化及指纹校验留待仲裁存储航点，不得直接复用旧 Map。finalOutput 返回完整 Markdown、源/输出 MDLine 偏移、原行号及逐句输出偏移/决策，供源码和预览共用；不写数据库，不修改原文、候选、现有筛选或布局。直接测试 node --test tests/transm-final-output.test.mjs，原 comparison/diff/client 测试继续回归。采用按钮、最终源码投影与 MD 预览接线留待后续航点。

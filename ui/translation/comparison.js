@@ -24,6 +24,44 @@ export function createComparison(sourceRows,answers){
   ai.set(key,refill(answer.corrected,source.raw,source.protected));
  }
  const aiIDs=[...byAI.keys()].sort();
+ // Final correction is a pure, snapshot-local projection. Retain source
+ // whitespace boundaries and physical line breaks; never synthesize a
+ // correction by combining fragments of different AI answers.
+ function structure(value){
+  return JSON.stringify([value.match(/^\s*/)[0],value.match(/\s*$/)[0],value.match(/(?:\r\n|\r|\n)[ \t]*/g)??[]]);
+ }
+ function resolveSentence(sourceLine,sentenceIndex,adoptedAI=null){
+  const key=sourceLine+':'+sentenceIndex,r=sentences.get(key);
+  if(!r)throw Error('原句身份无效');
+  const result=(text,kind,aiID=null,reason=null)=>({source_line:sourceLine,sentence_index:sentenceIndex,text,kind,aiID,reason});
+  if(!r.translatable)return result(r.raw,'original',null,'protected');
+  const shape=structure(r.raw);
+  const votes=aiIDs.map(id=>byAI.get(id).get(key));
+  const eligible=value=>value!==undefined&&structure(value)===shape;
+  if(votes.length>=2&&votes.every(value=>eligible(value)&&value===votes[0]))
+   return result(votes[0],votes[0]===r.raw?'original':'consensus',null,votes[0]===r.raw?'unchanged':null);
+  if(adoptedAI!==null){
+   const value=byAI.get(adoptedAI)?.get(key);
+   if(eligible(value))return result(value,'adopted',adoptedAI);
+   return result(r.raw,'original',null,value===undefined?'adoption-unavailable':'structure-mismatch');
+  }
+  return result(r.raw,'original',null,votes.some(value=>value!==undefined&&!eligible(value))?'structure-mismatch':votes.length<2||votes.some(value=>value===undefined)?'incomplete':'disputed');
+ }
+ function finalOutput(adoptions=new Map()){
+  if(!(adoptions instanceof Map))throw TypeError('仲裁须为当前快照的句键 Map');
+  let markdown='';const outputLines=[];
+  for(const line of lines){
+   const from=markdown.length,outputSentences=[];
+   for(const r of line.sentences){
+    const resolved=resolveSentence(r.source_line,r.sentence_index,adoptions.get(r.source_line+':'+r.sentence_index)??null);
+    const start=markdown.length;markdown+=resolved.text;
+    outputSentences.push({...resolved,from:start,to:markdown.length});
+   }
+   outputLines.push({id:line.id,sourceFrom:line.from,sourceTo:line.to,originalNumber:line.originalNumber,from,to:markdown.length,sentences:outputSentences});
+  }
+  return {text:markdown,lines:outputLines};
+ }
+
  function at(pos){
   // Binary search for the owning MDLine, not the physical CM line.
   let lo=0,hi=lines.length;
@@ -94,5 +132,5 @@ export function createComparison(sourceRows,answers){
   }
   return {text:markdown,lines:visible,byLine,numbers,at};
  }
- return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,disputed,project});
+ return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,disputed,project,resolveSentence,finalOutput});
 }
