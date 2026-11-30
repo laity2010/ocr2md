@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"621ceaafc9a74219ab53647e3308591e","branch":"refs/heads/experiment/lab-transm","baseline":"408588b4fb0a61771452246459097041ae1f74be","event":"START","utc":"2026-11-30T13:47:01.560367+00:00","wp":"WP07E4A","goal":"transm仅新增adopted_corrected/adopted_translated；旧表GET只读默认0，首次显式采用保存事务内迁移；按句指纹及语言互斥、版本摘要冲突保护、重导入仅清除发生变化字段的旧采用，保留上游及答卷；本航点仅后端和客户端API，不改UI、Undo/Redo","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"621ceaafc9a74219ab53647e3308591e","branch":"refs/heads/experiment/lab-transm","baseline":"408588b4fb0a61771452246459097041ae1f74be","event":"RUN_START","utc":"2026-11-30T13:48:26.209448+00:00","phase":"wp07e4a-implementation","step":"02a3042155794e3d9a2f8c1f0d8d0ed0"}
