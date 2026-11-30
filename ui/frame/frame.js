@@ -5,6 +5,7 @@ import './frame.css';
 import {createFrameWorkspace} from './layout.js';
 import {initializeTable,loadTable} from '../translation/preparation.js';
 import {wireSQLGroup,createSQLActions} from '../translation/sql-actions.js';
+import {createTransmActions} from '../translation/transm-actions.js';
 import {createReadingDocument} from '../translation/document.js';
 import {createTranslationJSON} from '../translation/export-json.js';
 import {startFrameAutoUpdate} from './refresh.js';
@@ -34,13 +35,18 @@ let settings=null,loadingSettings=null,currentModule='frame';
 // Only one I/O probe may publish status; switching Settings cancels older
 // announcements without touching the shared status or Save component.
 let probeGeneration=0,verifiedPath='',selectedPath='';
-let preparation=null,preparationRequest=null,sqlState='unknown',sqlMessage='';
+let preparation=null,preparationRequest=null,sqlState='unknown',sqlMessage='',transmTaskId=null;
 let startup=true;
 const sqlActions=createSQLActions(()=>void loadSQL({initialize:true,open:true}),()=>void loadSQL());
 function openSQLActions(){if(verifiedPath)sqlActions.open(sqlState,sqlMessage,Boolean(preparationRequest));}
 wireSQLGroup(frameFileSelect,openSQLActions);
+const transmActions=createTransmActions({onStatus:topStatus,isCurrent:ctx=>verifiedPath===ctx.path&&selectedPath===ctx.path&&ctx.taskId===transmTaskId&&!preparationRequest});
+function openTransmActions(){if(verifiedPath)transmActions.open({path:verifiedPath,taskId:!preparationRequest&&sqlState==='ready'?transmTaskId:null});}
+function wireTransmGroup(select){wireSQLGroup(select,openTransmActions,{label:'transm',ariaLabel:'transm · 导入校译结果',shortcut:false});}
+wireTransmGroup(frameFileSelect);
+
 function clearPreparation(){
-  preparationRequest?.abort();preparationRequest=null;preparation=null;sqlState='unknown';sqlMessage='';sqlActions.close();
+  transmActions.close();transmTaskId=null;preparationRequest?.abort();preparationRequest=null;preparation=null;sqlState='unknown';sqlMessage='';sqlActions.close();
   frame.setTranslationRows(null);frame.setReadingDocument(null);frame.setJSONArtifact(null);syncNavigation();
 }
 function settingsNav(){return $('settings-workspace').querySelector('.ocr-source-file-select');}
@@ -48,11 +54,14 @@ function syncNavigation(){
   for(const select of [frameFileSelect,settingsNav()]){
     if(!select)continue;
     select.querySelector('optgroup[label="SQL"]')?.remove();
+    select.querySelector('optgroup[label="transm"]')?.remove();
     if(verifiedPath){
       const group=document.createElement('optgroup');group.label='SQL';
       if(preparation&&sqlState==='ready')group.append(new Option('译句表','translation'));
       else{const hint=new Option('尚无可加载表','sql-empty');hint.disabled=true;group.append(hint);}
-      select.prepend(group);
+      const transm=document.createElement('optgroup');transm.label='transm';
+      const hint=new Option('导入校译结果（点击组标题）','transm-empty');hint.disabled=true;transm.append(hint);
+      select.prepend(group,transm);
     }
     select.value=select===frameFileSelect?(preparation?'translation':''):'settings';
     select.ocrNavigationSelect?.refresh();
@@ -62,7 +71,7 @@ async function loadSQL({initialize=false,open=false}={}){
   const path=verifiedPath;
   if(!path||path!==selectedPath)return;
   if(initialize&&(!['missing','legacy'].includes(sqlState)||preparationRequest))return;
-  preparationRequest?.abort();sqlActions.close();
+  transmActions.close();transmTaskId=null;preparationRequest?.abort();sqlActions.close();
   const controller=new AbortController();preparationRequest=controller;
   const current=()=>preparationRequest===controller&&verifiedPath===path&&selectedPath===path;
   topStatus(initialize?'正在初始化译句表及无损回填校验…':'正在只读检查译句表…');
@@ -82,7 +91,7 @@ async function loadSQL({initialize=false,open=false}={}){
     // Existing Settings is the sole authority for user-entered exchange links.
     const exchange=Object.freeze({input:settings.get('translation.driveInput'),directory:settings.get('translation.driveDirectory')});
     const artifact=Object.freeze({...input,exchange});
-    preparation=result;sqlState='ready';sqlMessage='';
+    preparation=result;transmTaskId=JSON.parse(input.text).task_id;sqlState='ready';sqlMessage='';
     frame.setTranslationRows(result.rows);frame.setReadingDocument(model,path);frame.setJSONArtifact(artifact);
     syncNavigation();
     if((open&&currentModule==='settings')||currentModule==='translation')enterTranslation();
@@ -104,7 +113,7 @@ function enterTranslation(){
 }
 async function verifyWorkspaceIO(selected,{afterSave=false,uncommitted=false,autoOpen=false}={}){
   const generation=++probeGeneration;
-  preparationRequest?.abort();preparationRequest=null;sqlActions.close();
+  transmActions.close();transmTaskId=null;preparationRequest?.abort();preparationRequest=null;sqlActions.close();
   if(selected!==selectedPath){selectedPath=selected;verifiedPath='';clearPreparation();}
   if(!selected){verifiedPath='';clearPreparation();
     topStatus(afterSave?'✓ 全局设置已保存 · 尚未绑定工作目录':'尚未绑定工作区资料目录','warning');return;
@@ -220,6 +229,7 @@ function mountSettingsNavigation(){
   bar.append(select,actions);source.prepend(bar);
   enhanceNavigationSelect(select,{search:true,kind:'files'});
   wireSQLGroup(select,openSQLActions);
+  wireTransmGroup(select);
   syncNavigation();refreshSettingsHistory();
 }
 async function showModule(name){

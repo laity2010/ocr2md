@@ -13,6 +13,7 @@ import {createServer} from 'node:net';
 import {readFileSync} from 'node:fs';
 const crossFilterOnly=process.argv.includes('--cross-filter');
 const driveOnly=process.argv.includes('--drive-only');
+const transmOnly=process.argv.includes('--transm-only');
 // Use a private loopback port; a timed-out prior preview must not serve this test.
 const socket=createServer();
 await new Promise((resolve,reject)=>{socket.once('error',reject);socket.listen(0,'127.0.0.1',resolve);});
@@ -161,6 +162,78 @@ try{
      assert.equal(fileReads,0,'no auxiliary workspace file reads');
      assert.deepEqual(errors,[]);
      console.log('TRANSLATION_DRIVE_ONLY_BROWSER_PASS',name,'two settings, no mode, undo/redo, explicit save/reload, current task, missing link blocks, no local fallback');
+   }
+   if(transmOnly){
+     const modal=page.locator('#translation-transm-actions-dialog');
+     const requests=[];let failImport=true,hold=null,complete=false;
+     await page.route('**/labs/lab-translation/api/transm/**',async r=>{
+       const operation=new URL(r.request().url()).pathname.split('/').at(-1);
+       assert.equal(r.request().method(),'POST');
+       const payload=r.request().postDataJSON();requests.push({operation,...payload});
+       const task_id=JSON.parse((await createTranslationJSON(persisted.get(payload.workspace))).text).task_id;
+       const plan_sha256=createHash('sha256').update(payload.workspace+payload.mode+String(complete)).digest('hex');
+       const full=payload.mode==='full';
+       const inserted=complete?0:1,updated=full&&!complete?1:0,skipped=2-inserted-updated;
+       const result={schema:'ocr2md-transm/v1',state:operation==='import'?'imported':'preview',mode:payload.mode,task_id,plan_sha256,table_exists:complete||operation==='import',
+         files:[{file:'gpt.json',AI_ID:'gpt',state:'valid',sha256:'c'.repeat(64),count:2,inserted,updated,skipped,changed_fingerprint:inserted},
+           {file:'bad.json',state:'rejected',sha256:null,count:0,error:'占位符缺失'}],inserted,updated,skipped,changed_fingerprint:inserted,rejected_files:1};
+       if(operation==='import'){
+         assert.deepEqual(payload,{workspace:payload.workspace,mode:payload.mode,plan_sha256});
+         if(failImport){failImport=false;return r.fulfill({status:409,json:{error:'导入预检已变化'}});}
+         complete=true;
+       }else{
+         assert.deepEqual(payload,{workspace:payload.workspace,mode:payload.mode});
+         if(hold){const pending=hold;hold=null;pending.started();await pending.promise;try{await r.fulfill({json:result});}catch{}return;}
+       }
+       return r.fulfill({json:result});
+     });
+     const openTransm=async(scope,keyboard=false)=>{
+       const wrapper=scope.locator('.ocr-navigation-files.ts-wrapper');
+       if(!(await wrapper.evaluate(el=>el.classList.contains('dropdown-active'))))await wrapper.locator('.ts-control').click();
+       const header=page.locator('.ocr-navigation-popup-files:visible .optgroup-header').filter({hasText:/^transm$/});
+       await header.waitFor();assert.equal(await header.getAttribute('role'),'button');
+       if(keyboard){await header.focus();await page.keyboard.press('Enter');}
+       else if(name==='iPad-WebKit')await header.tap();else await header.click();
+       await modal.waitFor();
+     };
+     const info=modal.locator('.translation-transm-info'),summary=modal.locator('.translation-transm-summary');
+     const expectInfo=text=>page.waitForFunction(text=>document.querySelector('#translation-transm-actions-dialog .translation-transm-info')?.textContent.includes(text),text);
+     const cancel=()=>modal.getByRole('button',{name:'取消',exact:true}).click();
+     assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
+     await bind('/demo/books/a');await openTransm(settings);
+     await expectInfo('请先初始化');assert.equal(await modal.getByRole('button',{name:'增量导入',exact:true}).isDisabled(),true);
+     assert.equal(requests.length,0);await cancel();
+     persisted.set('/demo/books/b',prepared);
+     await bind('/demo/books/b','已有译句表');
+     await openTransm(settings,true);await expectInfo('预检完成');
+     assert.equal(await modal.getByRole('radio',{name:'增量导入（默认）'}).isChecked(),true);
+     assert.match(await summary.textContent(),/新增 1.*拒绝文件 1/);
+     assert.match(await modal.locator('.translation-transm-files').textContent(),/bad.json.*占位符缺失/);
+     await cancel();assert.equal(requests.filter(r=>r.operation==='import').length,0);
+     await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});await openTransm(workspace);
+     await expectInfo('预检完成');
+     await modal.getByRole('radio',{name:'全量初始化'}).check();await expectInfo('预检完成');
+     assert.equal(requests.at(-1).mode,'full');assert.match(await summary.textContent(),/更新 1/);
+     await modal.getByRole('button',{name:'全量初始化',exact:true}).click();await expectInfo('导入未确认');
+     assert.equal(await modal.getByRole('button',{name:'全量初始化',exact:true}).isDisabled(),true);
+     await modal.getByRole('button',{name:'重新扫描'}).click();await expectInfo('预检完成');
+     await modal.getByRole('button',{name:'全量初始化',exact:true}).click();await expectInfo('导入完成');await waitStatus('transm 导入完成');
+     assert.equal(requests.filter(r=>r.operation==='import').length,2);
+     await modal.getByRole('button',{name:'关闭',exact:true}).click();
+     assert.equal(await nav(workspace).inputValue(),'translation');
+     await chooseNav(workspace,'settings');await waitStatus('已有译句表');
+     // A cancelled preview from the old directory must not populate a new dialog.
+     let release,started;const startedPromise=new Promise(r=>started=r);const promise=new Promise(r=>release=r);
+     hold={started,promise};await openTransm(settings);await startedPromise;await cancel();
+     await bind('/demo/books/d','已有译句表');await openTransm(settings);await expectInfo('预检完成');
+     assert.match(await modal.locator('.translation-transm-directory').textContent(),/books\/d\/trans\//);
+     assert.equal(requests.at(-1).workspace,'/demo/books/d');release();
+     assert.equal(await modal.getByRole('button',{name:'增量导入',exact:true}).isDisabled(),true);
+     await cancel();denied=true;await bind('/demo/books/c','工作区文件读写验证失败');
+     assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
+     assert.equal(requests.filter(r=>r.operation==='import').length,2);
+     assert.deepEqual(errors,[]);assert.equal(fileReads,0);
+     console.log('TRANSLATION_TRANSM_BROWSER_PASS',name,'two navigations, authorization, preview, mode, reject, confirm, cancellation and late directory isolation');continue;
    }
    if(driveOnly){
      persisted.set('/demo/books/b',prepared);

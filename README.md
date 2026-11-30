@@ -121,3 +121,8 @@ Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码
 | GET transm/load?workspace=... | missing/ready、当前 rows、历史 stale_rows、task_id；只读且不扫描答卷 | 同上 |
 
 WP06A 仅数据底座，不新增导航或 AG；WP06B/C/D 分别为导入弹窗、翻译表 View 与校正仲裁。所有写入测试只在临时隔离 SQLite/目录进行。实际用户目录不自动导入。
+
+
+## WP06B · transm 导航及导入弹窗
+
+复用现有 Tom Select 导航适配、SQL 组标题处理与原生 dialog 配色。两个现有导航均在工作区授权核验后显示 transm 组；标题可点击、触控及 Enter/Space 激活；未授权不显示。WP06B 仅导入动作，组内为不可选提示，翻译表数据子项留 WP06C；原 SQL 组及 Alt+Enter 不变。未核验当前译句表时弹窗不可扫描或确认。打开默认增量，自动只读预检 trans；切换模式/重新扫描废弃旧预检；显示每文件 AI_ID、有效句、新增、更新、跳过、指纹变化和拒绝原因。确认只提交 workspace、mode、plan_sha256；没有写入动作时禁用。全量不删除历史，取消预检不写入；提交期间不可取消，失败/响应不明确提示重新扫描，不冒称回滚。目录、译句加载及权限变化关闭旧弹窗，迟到响应不更新新目录。全局状态栏报告结果；不改译句表、后端或其他州。测试：tests/translation-transm-client.test.mjs 与 node tests/translation-workspace.browser.test.mjs --transm-only（真实双浏览器页面，HTTP边界夹具；后端真实文件/SQLite由WP06A直接测试）。
