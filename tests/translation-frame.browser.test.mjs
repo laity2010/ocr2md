@@ -30,8 +30,8 @@ try{
       page.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+r.url());});
       await page.goto(HOST,{waitUntil:'domcontentloaded'});
       await page.locator('#settings-workspace .ag-row').first().waitFor({timeout:16000});
-      assert.equal(await page.title(),'OCR2MD · Lab Translation');
-      assert.equal(await page.locator('#lab-frame-home').innerText(),'OCR2MD lab-translation');
+      assert.equal(await page.title(),'OCR2MD · 待译工作台');
+      assert.equal(await page.locator('#lab-frame-home').innerText(),'OCR2MD 待译工作台');
       const release=await (await fetch(HOST+'release-version.json')).json();
       assert.equal(release.name,'lab-translation');
       assert.match(release.version,/^lab-translation-\d{8}-\d{6}$/);
@@ -75,9 +75,8 @@ try{
       assert.equal(await page.locator('#settings-workspace .ocr-navigation-files.ts-wrapper').isVisible(),true);
       assert.equal(await page.locator('#settings-workspace #settings-undo').isVisible(),true);
       assert.equal(await page.locator('#settings-workspace #settings-redo').isVisible(),true);
-      // Current Frame registers four settings: Sarasa, size, read-only
-      // runtime workDirectory, and the authorized workspace dataDirectory.
-      assert.equal(await page.locator('#settings-workspace .ag-row').count(),4);
+      // Four inherited Frame settings plus the two existing Drive handoff settings.
+      assert.equal(await page.locator('#settings-workspace .ag-row').count(),6);
       assert.match(await page.locator('#settings-workspace .cm-content').innerText(),/Sarasa/);
       const readonly=page.locator('#settings-workspace .ocr-settings-readonly-value');
       assert.equal(await readonly.inputValue(),'Sarasa');

@@ -39,7 +39,7 @@ export default defineConfig({
       if(id.endsWith('/ui/frame/refresh.js'))return exact(code,"remote?.name==='lab-frame'","remote?.name==='lab-translation'");
     },
     transformIndexHtml:{order:'pre',handler(html){
-      return exact(exact(html,'OCR2MD V6 · Lab Frame','OCR2MD · Lab Translation'),'OCR2MD lab-frame</a>','OCR2MD lab-translation</a>');
+      return exact(exact(html,'OCR2MD V6 · Lab Frame','OCR2MD · 待译工作台'),'OCR2MD lab-frame</a>','OCR2MD 待译工作台</a>');
     }}
   },{name:'frame-release-version',generateBundle(){this.emitFile({type:'asset',fileName:'release-version.json',source:JSON.stringify({schema:'ocr2md-frame/v1',name:'lab-translation',version,commit:sha})+'\n'});}}],
 });

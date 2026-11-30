@@ -4,9 +4,9 @@ import subprocess
 import sys
 import v6_frame_publish as base
 base.NAME='lab-translation'
-base.CARD='''      <article id="lab-translation"><div class="kind">Translation Lab</div><h2>Lab-Translation · 校译工作台</h2>
-        <p>独立校译州，从空白 Frame 起步；不改写上游原句或原文。</p>
-        <a class="open" href="/labs/lab-translation/">进入校译工作台</a></article>
+base.CARD='''      <article id="lab-translation"><div class="kind">Preparation Lab</div><h2>Lab-Translation · 待译工作台</h2>
+        <p>生产待译句表、保护占位符及 sentences.json，提供翻译 Prompt；不改写上游原句或原文。</p>
+        <a class="open" href="/labs/lab-translation/">进入待译工作台</a></article>
 '''
 if __name__=='__main__':
     root=base.ROOT.parent.parent

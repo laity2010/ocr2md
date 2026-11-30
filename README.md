@@ -1,4 +1,8 @@
-# Lab-Translation · 校译州
+# Lab-Translation · 待译州
+
+## 当前职责 · WP07A
+
+本州显示名称「待译工作台」。唯一任务是生产待译句表（translation）及其 sentences.json，包含原句读取、保护占位符、回填清单、翻译 Prompt 和 Google Drive 交接。技术标识 lab-translation、URL、浏览器设置键、SQLite 表名和任务协议均不变。独立校译州 lab-transm 将从已验收 lab-frame 空框另建，负责加载校译结果、transm 管辖、校正与译文仲裁及最终互译输出。当前尚未新建该州；WP06A/BR/C 已验收的 transm 导入及浏览继续可用，接管验收后才撤除原州对应 UI 和写入端口。保持既有数据库及答卷文件原状，不做数据迁移，不在本州继续实现仲裁。下游使用公开只读契约，不直接写入 translation 或上游表。
 
 ## 当前可运行基线（WP05A1，继承 WP00–05A）
 
