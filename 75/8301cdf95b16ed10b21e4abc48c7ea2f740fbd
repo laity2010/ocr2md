@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"c435910055024299a2811ce5165e5e84","branch":"refs/heads/experiment/lab-translation","baseline":"758301cdf95b16ed10b21e4abc48c7ea2f740fbd","event":"START","utc":"2026-11-30T06:40:59.140216+00:00","wp":"WP06B","goal":"复用现有Tom Select导航及SQL弹窗样式，增加transm组标题与预检确认导入，默认增量/可全量，目录及任务隔离；不改后端、译句表、AG翻译View、仲裁及联邦。","retrospective":false}
