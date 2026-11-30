@@ -1,5 +1,5 @@
 import {template,refill} from './refill.js';
-import {correctionConsensus} from './correction-diff.js';
+import {correctionReview} from './correction-diff.js';
 // Ephemeral projection only: original text and current answers are immutable.
 export function createComparison(sourceRows,answers){
  const lines=[],byLine=new Map(),sentences=new Map(),byAI=new Map();
@@ -94,24 +94,41 @@ export function createComparison(sourceRows,answers){
  function candidateDisplay(ai,id){
   const line=byLine.get(id);if(!line)return {text:'',marks:[]};
   if(cachedLine!==line){
-   const displays=new Map(aiIDs.map(id=>[id,{text:'',marks:[]}]));
+   const displays=new Map(aiIDs.map(id=>[id,{text:'',marks:[],originalMarks:[]}]));
+   let rawOffset=0;
    for(const r of line.sentences){
     const key=r.source_line+':'+r.sentence_index;
     const answers=aiIDs.map(ai=>r.translatable?byAI.get(ai).get(key):undefined);
-    const consensus=r.translatable?correctionConsensus(r.raw,answers):[];
+    const consensus=r.translatable?correctionReview(r.raw,answers):[];
     for(const [i,id] of aiIDs.entries()){
      const display=displays.get(id),answer=answers[i],offset=display.text.length;
      if(answer!==undefined){
-      for(const mark of consensus[i])display.marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
+      for(const mark of consensus[i].marks)display.marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
+      for(const mark of consensus[i].originalMarks)display.originalMarks.push({...mark,from:mark.from+rawOffset,to:mark.to+rawOffset});
       display.text+=answer;
      }else display.text+=r.translatable?'〔缺失句 '+r.sentence_index+'〕':r.raw;
     }
+    rawOffset+=r.raw.length;
+   }
+   const original=text.slice(line.from,line.to);
+   for(const display of displays.values()){
+    const header='校正句\n',divider='原句\n';
+    const correctedFrom=header.length,correctedTo=correctedFrom+display.text.length;
+    const beforeOriginal=header+display.text+(display.text.endsWith('\n')?'':'\n');
+    const originalLabel=beforeOriginal.length,originalFrom=originalLabel+divider.length;
+    const reviewText=beforeOriginal+divider+original;
+    const marks=[{kind:'label',pos:0},...display.marks.filter(m=>m.kind==='added').map(m=>({...m,from:m.from+correctedFrom,to:m.to+correctedFrom})),
+      {kind:'label',pos:originalLabel},...display.originalMarks.map(m=>({...m,from:m.from+originalFrom,to:m.to+originalFrom}))];
+    // Section labels are display-only; gutter numbers restart in each section.
+    const numbers=[null,...display.text.split('\n').slice(0,display.text.endsWith('\n')?-1:undefined).map((_,i)=>i+1),null,...original.split('\n').map((_,i)=>i+1)];
+    display.review={text:reviewText,marks,numbers,correctedFrom,correctedTo,originalFrom};
    }
    cachedLine=line;cachedDisplay=displays;
   }
   return cachedDisplay.get(ai)??{text:'',marks:[]};
  }
  function candidate(ai,id){return candidateDisplay(ai,id).text;}
+ function reviewDisplay(ai,id){return candidateDisplay(ai,id).review??{text:'',marks:[],numbers:[]};}
  function project(all=false,adoptions=null){
   let markdown='',physical=0;const visible=[],numbers=[],byLine=new Map();
   for(const line of lines){
@@ -138,5 +155,5 @@ export function createComparison(sourceRows,answers){
   }
   return {text:markdown,lines:visible,byLine,numbers,at};
  }
- return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,disputed,project,projectFinal:(all=false,adoptions=new Map())=>project(all,adoptions),resolveSentence,finalOutput});
+ return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,reviewDisplay,disputed,project,projectFinal:(all=false,adoptions=new Map())=>project(all,adoptions),resolveSentence,finalOutput});
 }

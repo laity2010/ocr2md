@@ -70,7 +70,7 @@ export function correctionChanges(raw,corrected,offset=0){
 // A missing current answer cannot vote; a lone answer is not consensus.
 // The existing bounded LCS fallback must not assert partial character agreement.
 const eventKey=e=>JSON.stringify([e.kind,e.source,e.kind==='added'?e.slot:null,e.text]);
-export function correctionConsensus(raw,answers){
+export function correctionReview(raw,answers){
  const events=answers.map(answer=>answer===undefined?null:editEvents(raw,answer));
  const complete=events.length>=2&&events.every(e=>e!==null);
  const identical=complete&&answers.every(a=>a===answers[0]);
@@ -78,5 +78,20 @@ export function correctionConsensus(raw,answers){
  if(complete&&!identical){
   for(const list of events)for(const key of new Set(list.filter(e=>!e.coarse).map(eventKey)))votes.set(key,(votes.get(key)??0)+1);
  }
- return events.map(list=>list===null?null:displayMarks(list,e=>identical||complete&&!e.coarse&&votes.get(eventKey(e))===events.length));
+ const agreed=e=>identical||complete&&!e.coarse&&votes.get(eventKey(e))===events.length;
+ return events.map(list=>{
+  if(list===null)return null;
+  const originalMarks=[];
+  for(const e of list){
+   if(e.kind!=='removed')continue;
+   const mark={kind:'removed-original',from:e.source,to:e.source+e.text.length,agreed:agreed(e)};
+   const previous=originalMarks.at(-1);
+   if(previous?.to===mark.from&&previous.agreed===mark.agreed)previous.to=mark.to;
+   else originalMarks.push(mark);
+  }
+  return {marks:displayMarks(list,agreed),originalMarks};
+ });
+}
+export function correctionConsensus(raw,answers){
+ return correctionReview(raw,answers).map(review=>review?.marks??null);
 }

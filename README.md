@@ -77,3 +77,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E4B · CM6 内存仲裁与空闲保存
 
 沿用分句州 review-session 的 CM6 StateField/StateEffect、history、invertedEffects 与 isolateHistory(full)；一项 MDLine 采用/取消为一次可逆事务，实际状态按句保存，已保存标记初始化但不进入撤销历史。历史不写盘、不另建表，最终原句只消费当前 choices；受影响 MDLine 使用 WP07E3E 字符局部事务，预览及各 AI 采用状态同步。只恢复当前指纹 adopted_corrected，译文标记原样保留且本航点没有译文仲裁 UI。无争议规则仍优先。850ms 无操作后把变动句标记批量提交 WP07E4A CAS 接口（每批最多1000项）；同一时刻至多一个请求，确认回执才推进已保存基线和 revision，飞行期间的新选择留待后批；失败保留状态与历史，不自动无限重试，全局保存可重试。并发版本冲突不覆盖其他客户端。首次加载、刷新恢复只读；同目录同任务同保存 revision 保留会话历史；切换目录前先锁定并确认保存，失败不开放新目录导航、不销毁旧会话；待保存时导入菜单禁用并提示全局保存；刷新前保护未确认修改，自动更新先 flush。关闭浏览器前采用 beforeunload 原生防丢提示（系统可能限制）。测试：transm-adoption-history.test.mjs 确定性时钟、飞行并发/失败/重试；lab-transm-import.browser.test.mjs 双浏览器验证 UI 历史、即时投影、空闲保存、只读刷新恢复、失败留内存、显式重试、目录与导入回归。未在真实用户 SQLite 执行保存测试。
+
+## WP07E5 · AI 校正句 / 原句双区显示
+
+每个 AI 比较窗仍只有一个只读 CM6 和一个采用控件。当前 MDLine 的顶部为「校正句」（完整回填后的候选，缺答显式提示），其后为「原句」（逐句拼接原始 RAW），两段标签独立且行号各自从1开始，同一滚动区域，切换焦点回到顶部，采用/取消不重新生成不变的比较内容。createComparison.reviewDisplay(ai,id) 复用当前行快照缓存，返回两段准确的范围、文本、行号和装饰；correctionReview 复用原 Unicode/LCS/共识分类，同时返回原字符删除区间。绿色/黄色仅标记校正句新增，红色/紫色仅标记原句将被删除的实际字符（删除线）；不再向校正句插入已删除字符的虚拟 widget。旧 candidate/candidateDisplay/correctionConsensus 接口保持兼容。源/MD预览、CM6采用历史及空闲持久化、SQL、右窗布局不改。测试覆盖真实直撇号/弯撇号差异、保护元素、多句、缺失答卷及双浏览器 Muse→Gemini、原句/校正句实际DOM、四色及既有仲裁回归。

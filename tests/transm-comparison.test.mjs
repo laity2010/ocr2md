@@ -46,3 +46,35 @@ test('consensus is per sentence, missing and historical answers do not vote',()=
  assert.equal(v.candidateDisplay('muse',1).text,'Heading abc? 〔缺失句 1〕');
  assert.deepEqual([...v.disputed],[1]);
 });
+
+test('two clean review sections with original-position deletion marks and distinct Unicode apostrophes',()=>{
+ const raw="## Bufet's Alpha\n\n";
+ const source=[{source_line:1,sentence_index:0,raw,protected:[],translatable:true}];
+ const v=createComparison(source,[{source_line:1,sentence_index:0,AI_ID:'muse',corrected:"## Buffett's Alpha\n\n"},{source_line:1,sentence_index:0,AI_ID:'gemini',corrected:"## Buffett’s Alpha\n\n"},{source_line:1,sentence_index:0,AI_ID:'gpt',corrected:"## Buffett's Alpha\n\n"}]);
+ const review=v.reviewDisplay('gemini',1);
+ assert.equal(review.text,"校正句\n## Buffett’s Alpha\n\n原句\n## Bufet's Alpha\n\n");
+ assert.equal(review.text.slice(review.correctedFrom,review.correctedTo),v.candidate('gemini',1));
+ assert.equal(review.text.slice(review.originalFrom),raw);
+ assert.deepEqual(review.numbers,[null,1,2,null,1,2,3]);
+ assert.equal(review.marks.filter(m=>m.kind==='removed-original').map(m=>review.text.slice(m.from,m.to)).join(''),"'");
+ assert(review.marks.filter(m=>m.kind==='added').every(m=>m.from>=review.correctedFrom&&m.to<=review.correctedTo));
+ assert(review.marks.filter(m=>m.kind==='removed-original').every(m=>m.from>=review.originalFrom));
+ assert.strictEqual(v.reviewDisplay('gemini',1),review);
+ const other=v.reviewDisplay('muse',1);
+ assert.equal(other.marks.filter(m=>m.kind==='removed-original').length,0);
+ assert.equal(v.projectFinal(false,new Map([['1:0','gemini']])).text,"## Buffett’s Alpha\n\n");
+});
+test('review retains the complete original despite missing answers, protected spans, and multi-sentence offsets',()=>{
+ const raw='A $x$. B😀!\n';
+ const source=[{source_line:1,sentence_index:0,raw:'A $x$. ',protected:[{from:2,to:5,text:'$x$',kind:'math'}],translatable:true},{source_line:1,sentence_index:1,raw:'B😀!\n',protected:[],translatable:true}];
+ const a=(AI_ID,sentence_index,corrected)=>({source_line:1,sentence_index,AI_ID,corrected});
+ const v=createComparison(source,[a('gpt',0,'AA ⟦P0⟧. '),a('gpt',1,'B!\n'),a('muse',0,'A ⟦P0⟧. ')]);
+ const g=v.reviewDisplay('gpt',1),m=v.reviewDisplay('muse',1);
+ assert.equal(g.text.slice(g.correctedFrom,g.correctedTo),'AA $x$. B!\n');
+ assert.equal(g.text.slice(g.originalFrom),raw);
+ assert.deepEqual(g.marks.filter(x=>x.kind==='removed-original').map(x=>g.text.slice(x.from,x.to)),['😀']);
+ assert.equal(m.text.slice(m.correctedFrom,m.correctedTo),'A $x$. 〔缺失句 1〕');
+ assert.equal(m.text.slice(m.originalFrom),raw);
+ assert.equal(m.marks.filter(x=>x.kind==='removed-original').length,0);
+ assert.deepEqual(m.numbers,[null,1,null,1,2]);
+});

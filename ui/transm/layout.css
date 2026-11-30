@@ -24,7 +24,7 @@
 #workspace .transm-comparison-stack{display:flex;flex-direction:column;height:100%;width:100%;min-width:0;min-height:0;overflow:auto;gap:3px;background:#52605a}
 #workspace .transm-comparison-stack>.sentence-pane{flex:1 1 0;min-height:80px;overflow:hidden}
 
-/* Character changes only, not whole-sentence tint; deletion is a view widget. */
+/* Character changes only: additions in corrected text, deletions in original text. */
 #workspace .transm-correction-added{background:#416342;color:#d9ffc0;border-radius:2px;font-weight:600;box-decoration-break:clone}
 #workspace .transm-correction-removed{background:#573c39;color:#e69875;text-decoration:line-through;border-radius:2px;white-space:pre-wrap}
 
@@ -41,3 +41,8 @@
 /* Use the common Markdown reading skin; local focus and font-size only. */
 #workspace .transm-md-pane .ocr-markdown{font-size:var(--ocr-frame-font-size);min-height:100%}
 #workspace .transm-md-pane .transm-preview-active{background:rgba(233,172,101,.16)}
+
+#workspace .transm-comparison-stack .cm-line.transm-review-section-label{
+  background:#39434a;color:#a7c080;font-size:.78em;font-weight:600;
+  border-block-start:1px solid #52605a;line-height:1.6;
+}

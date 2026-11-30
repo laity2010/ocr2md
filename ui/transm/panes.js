@@ -1,5 +1,5 @@
 import {EditorState,StateField,StateEffect,Compartment} from '@codemirror/state';
-import {EditorView,lineNumbers,Decoration,WidgetType} from '@codemirror/view';
+import {EditorView,lineNumbers,Decoration} from '@codemirror/view';
 import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
 import {syntaxHighlighting} from '@codemirror/language';
 import {oneDarkHighlightStyle} from '@codemirror/theme-one-dark';
@@ -18,15 +18,16 @@ const focusField=StateField.define({create:()=>Decoration.none,update(value,tr){
  return value;
 },provide:f=>EditorView.decorations.from(f)});
 const setDiff=StateEffect.define();
-class RemovedText extends WidgetType{
- constructor(text,agreed){super();this.text=text;this.agreed=agreed;}
- eq(other){return this.text===other.text&&this.agreed===other.agreed;}
- toDOM(){const el=document.createElement('span');el.className='transm-correction-removed '+(this.agreed?'transm-correction-agreed':'transm-correction-disputed');el.textContent=this.text.replaceAll('\n','↵');el.title=(this.agreed?'一致删除：':'分歧删除：')+this.text;el.setAttribute('aria-label',el.title);return el;}
-}
 const diffField=StateField.define({create:()=>Decoration.none,update(value,tr){
  if(tr.docChanged)value=Decoration.none;
  for(const e of tr.effects)if(e.is(setDiff)){
-  const marks=e.value.map(m=>m.kind==='added'?Decoration.mark({class:'transm-correction-added '+(m.agreed?'transm-correction-agreed':'transm-correction-disputed'),attributes:{title:m.agreed?'一致增加':'分歧增加'}}).range(m.from,m.to):Decoration.widget({widget:new RemovedText(m.text,m.agreed),side:-1}).range(m.pos));
+  const marks=e.value.map(m=>{
+   if(m.kind==='label')return Decoration.line({class:'transm-review-section-label'}).range(m.pos);
+   const added=m.kind==='added';
+   if(!added&&m.kind!=='removed-original')throw Error('未知校译展示标记');
+   const label=added?'增加':'删除';
+   return Decoration.mark({class:'transm-correction-'+(added?'added':'removed')+' '+(m.agreed?'transm-correction-agreed':'transm-correction-disputed'),attributes:{title:(m.agreed?'一致':'分歧')+label}}).range(m.from,m.to);
+  });
   value=Decoration.set(marks,true);
  }
  return value;
@@ -40,11 +41,12 @@ export function mountReadOnly(host,onSelection){
    EditorView.updateListener.of(u=>{if(u.selectionSet&&!syncing&&onSelection){const doc=u.state.doc,pos=u.state.selection.main.head;queueMicrotask(()=>{if(!disposed&&editor.state.doc===doc&&editor.state.selection.main.head===pos)onSelection(pos);});}})
  ]}),parent:host});
  function dispatch(spec){syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}}
- return {setText(text,{numbers,marks}={}){
+ return {setText(text,{numbers,marks,resetScroll=false}={}){
    const effects=[];
-   if(numbers!==undefined)effects.push(gutter.reconfigure(lineNumbers({formatNumber:n=>numbers[n-1]===undefined?'':String(numbers[n-1])})));
+   if(numbers!==undefined)effects.push(gutter.reconfigure(lineNumbers({formatNumber:n=>numbers[n-1]==null?'':String(numbers[n-1])})));
    if(marks!==undefined)effects.push(setDiff.of(marks));
    const changed=editor.state.doc.toString()!==text;
+   if(resetScroll)effects.push(EditorView.scrollIntoView(0,{y:'start'}));
    if(changed||effects.length)dispatch({...(changed?{changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}}:{}),effects});
   },
    applyChanges(changes){if(changes.length)dispatch({changes});},
@@ -93,7 +95,7 @@ export function mountComparisons(host,onAdopt){
   }
  }
  sync([]);
- return {sync,show(comparison,line,session,locked=false){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};if(pane.display!==display){pane.editor.setText(display.text,{marks:display.marks});pane.display=display;}
+ return {sync,show(comparison,line,session,locked=false){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.reviewDisplay(id,line.id):{text:'',marks:[],numbers:[]};if(pane.display!==display){pane.editor.setText(display.text,{marks:display.marks,numbers:display.numbers,resetScroll:true});pane.display=display;}
    const state=id&&line&&session?session.state(line.id,id):{enabled:false,checked:false,indeterminate:false};
    pane.input.disabled=locked||!state.enabled;pane.input.checked=state.checked;pane.input.indeterminate=state.indeterminate;
   }},

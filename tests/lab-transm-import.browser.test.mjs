@@ -132,6 +132,12 @@ try{
      for(const id of ids){
        const pane=workspace.locator('[data-ai-pane="'+id+'"]');
        const marks=(kind,state)=>pane.locator('.cm-content .transm-correction-'+kind+'.transm-correction-'+state);
+       const corrected=id==='gpt'?'Heading abc.':id==='muse'?'Heading abc?':'Heading ab?';
+       assert.deepEqual(await pane.locator('.cm-line.transm-review-section-label').allTextContents(),['校正句','原句']);
+       assert.equal(await pane.locator('.cm-content').evaluate(el=>el.cmTile.root.view.state.doc.toString()),'校正句\n'+corrected+'\n原句\nHeding! abc?\n');
+       assert.deepEqual(await pane.locator('.cm-line').allTextContents(),['校正句',corrected,'原句','Heding! abc?','']);
+       assert.equal(await pane.locator('.cm-line').nth(1).locator('.transm-correction-removed').count(),0);
+       assert.equal(await pane.locator('.cm-line').nth(3).locator('.transm-correction-added').count(),0);
        assert.equal(await marks('added','agreed').textContent(),'a');
        assert.equal(await marks('removed','agreed').textContent(),'!');
        assert.equal(await marks('added','agreed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(65, 99, 66)');
@@ -171,6 +177,15 @@ try{
      assert.deepEqual(await sourceText(),['Heading abc?','']);
      assert.equal(await choose('muse').isChecked(),true);
      assert.equal(await preview.locator('p').textContent(),'Heading abc?');
+     if(three){
+       await choose('gemini').check();
+       assert.deepEqual(await sourceText(),['Heading ab?','']);
+       assert.equal(await preview.locator('p').textContent(),'Heading ab?');
+       assert.equal(await choose('muse').isChecked(),false);
+       await workspace.locator('#undo').click();
+       assert.deepEqual(await sourceText(),['Heading abc?','']);
+       assert.equal(await choose('muse').isChecked(),true);
+     }
      await all.check();
      assert.deepEqual(await sourceText(),['# Intro','Heading abc?','Second line.','']);
      assert.equal(await preview.locator('h1').textContent(),'Intro');
