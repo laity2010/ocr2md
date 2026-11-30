@@ -53,3 +53,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"839389ad3ef840f5ab526f6a6fdb5d7f","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"ca5a82d315514772bb4528ed9e39611f","branch":"refs/heads/experiment/lab-transm","baseline":"1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9","event":"START","utc":"2026-11-30T08:47:45.266814+00:00","wp":"WP07B","goal":"从Frame 1dbc2b7建立独立校译州空白四窗，州宪法、独立身份设置、共享F02和统一发布；不读取或初始化业务数据库，不接入transm业务，不改其他州。","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"ca5a82d315514772bb4528ed9e39611f","branch":"refs/heads/experiment/lab-transm","baseline":"1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9","event":"RUN_START","utc":"2026-11-30T08:49:59.239215+00:00","phase":"wp07b-implementation","step":"1a212fad0c7c4f1c885ba07a2ab05cfb"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"ca5a82d315514772bb4528ed9e39611f","branch":"refs/heads/experiment/lab-transm","baseline":"1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9","event":"RUN_EXIT","utc":"2026-11-30T08:51:07.593676+00:00","phase":"wp07b-implementation","step":"1a212fad0c7c4f1c885ba07a2ab05cfb","exit_code":0}
