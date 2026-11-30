@@ -61,3 +61,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E3CR · 最终原句 MD 预览
 
 从已验收 f324d7a3 独立实现，失败 WP07E3C（86c82ea4）仅作负面证据。固定 Dockview 四组：左 AI，右源码 / MD 预览 / AG 上下排列，保留左右 60/40，右默认 40/30/30，可拖分隔线。预览资源完整实现 layout / dispose，空工作台及 Settings 隐藏状态同样可调用。复用已有 renderMarkdown、Obsidian 样式、Frame 字号，直接接收源码窗的同一 projectFinal 投影；不另建文本权威、不恢复 PDF、不改 SQLite 或仲裁。采用、取消和全部筛选时重新渲染变化后的 Markdown，相同文本不重复渲染。previewLocations 使用投影物理行映射到 MDLine；源码与 AG 焦点高亮最小相交块，点击渲染块定位首个 MDLine，链接及原生控件除外。按块定位，不等同逐字符或连续滚动联动；过滤视图原样解析，不引入隐藏上下文。先验空 Frame 双浏览器，再验实际加载与采用、筛选和预览双向定位。
+
+## WP07E3D · 撤除校译 AG 窗
+
+WP07E3CR 的右下 AG 窗按用户要求撤除。当前校译工作区固定三个 Dockview 组：左 AI 比较、右上最终原句、右下 MD 预览；左右仍为 60/40，右侧上下默认 50/50，分隔线可调。撤除本州工作区专属 AG Grid 装配、列及定位入口，不保留隐藏网格；源码/预览定位、AI 采用、全部筛选、原行号、四色高亮、状态栏当前/历史记录统计、transm 导航和导入均不变。setTransmRows 接口仍接收原只读快照，渲染仅消费 comparison。全局设置内的公共 AG Grid 仍由其自身模块注册和管理。SQLite、答卷、旧指纹与 API 未改动。验收需确认校译无 AG DOM、右侧预览占满下半区域、设置 AG 四项保留，以及两/三 AI、采用/取消、预览定位和导入隔离的双浏览器回归。

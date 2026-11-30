@@ -3,80 +3,16 @@ import {createDockview,themeAbyss} from 'dockview';
 import {mountReadOnly,mountComparisons,reviewCheck} from '../transm/panes.js';
 import {createAdoptionSession} from '../translation/adoption-session.js';
 import {mountMarkdownPane} from '../transm/markdown-pane.js';
-import {AllCommunityModule,ModuleRegistry,createGrid,themeQuartz} from 'ag-grid-community';
 import 'dockview/dist/styles/dockview.css';
 import '../workspace.css';
 import '../outline-grid.css';
-import {EnumCheckboxFilter} from '../enum-checkbox-filter.js';
 import '../ag-enum-filter-shared.css';
 import '../settings-module.css';
 import '../transm/layout.css';
-ModuleRegistry.registerModules([AllCommunityModule]);
-const agTheme=themeQuartz.withParams({accentColor:'#569d79',selectedRowBackgroundColor:'rgba(235,163,82,.18)',backgroundColor:'#2f383e',
-  foregroundColor:'#d3c6aa',headerBackgroundColor:'#272f34',headerTextColor:'#d3c6aa',
-  borderColor:'#525c62',fontFamily:'"OCR2MD Sarasa",monospace',fontSize:13,spacing:3});
-
-// Actual transm records, not a pivot or a reconstructed translation.
-const transmColumns=[
-  {field:'source_line',headerName:'MDLine',pinned:'left',width:100},
-  {field:'sentence_index',headerName:'句序',width:72},
-  {field:'AI_ID',headerName:'AI_ID',width:105,filter:EnumCheckboxFilter,suppressHeaderMenuButton:true,suppressHeaderFilterButton:false},
-  {field:'corrected',headerName:'corrected',minWidth:260,flex:1,tooltipField:'corrected',cellStyle:{whiteSpace:'pre'}},
-  {field:'translated',headerName:'translated',minWidth:260,flex:1,tooltipField:'translated',cellStyle:{whiteSpace:'pre'}},
-  {field:'stale',headerName:'状态',width:100,valueFormatter:({value})=>value?'旧指纹':'当前'},
-  {field:'target_language',headerName:'target_language',width:145},
-  {field:'fingerprint',headerName:'fingerprint',width:165},
-  {field:'task_id',headerName:'task_id',width:165},
-  {field:'result_sha256',headerName:'result_sha256',width:165},
-];
-const sentenceKey=r=>r.source_line+':'+r.sentence_index;
-const gridKey=r=>r.fingerprint?JSON.stringify([r.source_line,r.sentence_index,r.fingerprint,r.AI_ID,r.target_language]):sentenceKey(r);
-function mountEmptyGrid(host,picker,onLocate){
-  const columnDefs=[
-    {field:'pbs',headerName:'PBS',width:115},
-    {field:'usable',headerName:'可用',width:72},
-    {field:'type',headerName:'类型',width:95},
-    {field:'content',headerName:'文本块',flex:1},
-  ];
-  const grid=createGrid(host,{theme:agTheme,headerHeight:33,rowHeight:35,
-    suppressNoRowsOverlay:true,overlayNoRowsTemplate:' ',
-    defaultColDef:{editable:false,resizable:true,sortable:false,suppressMovable:true},
-    getRowId:({data})=>gridKey(data),
-    columnDefs,rowData:[],onRowClicked:({data})=>{if(data&&!data.stale)onLocate(data.source_line);},rowSelection:{mode:'singleRow',checkboxes:false,enableClickSelection:true}});
-  let active=false;
-  return {dispose(){grid.destroy();},layout:()=>{},setTransmRows(rows){
-    const next=rows!==null;
-    if(active!==next){
-      grid.setFilterModel(null);grid.deselectAll();
-      grid.setGridOption('columnDefs',next?transmColumns:columnDefs);active=next;
-      picker.replaceChildren(...(next?[new Option('翻译表','transm')]:[new Option('空白框架','frame'),new Option('全局设置','settings')]));
-      picker.value=next?'transm':'frame';picker.disabled=!next;picker.title=next?'':'空白框架 AG 模块切换不可用';
-    }
-    grid.setGridOption('rowData',rows??[]);
-  }};
-}
 function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt){
   const element=document.createElement('div');
   let owned=null;
-  if(name==='outline'){
-    element.className='ocr-outline-pane';
-    // The AG-owned module strip stays with the grid.
-    const bar=document.createElement('div');bar.className='ocr-ag-toolbar';
-    bar.setAttribute('role','toolbar');bar.setAttribute('aria-label','AG 表工具栏');
-    const label=document.createElement('span');label.className='ocr-ag-toolbar-label';label.textContent='AG 表';
-    const picker=document.createElement('select');picker.className='ocr-ag-module-select';
-    picker.setAttribute('aria-label','选择模块');
-    picker.add(new Option('空白框架','frame'));
-    picker.add(new Option('全局设置','settings'));
-    // Frame is intentionally a blank shell: AG does not navigate modules.
-    // The single settings.json remains in the independent source navigation.
-    picker.value='frame';picker.disabled=true;
-    picker.title='空白框架 AG 模块切换不可用';
-    bar.append(label,picker);element.append(bar);
-    const grid=document.createElement('div');grid.className='ocr-outline-grid';
-    element.append(grid);
-    owned=()=>{const resource=mountEmptyGrid(grid,picker,onLocate);resources.grid=resource;return resource;};
-  }else if(name==='source'){
+  if(name==='source'){
     element.className='ocr-source-pane ocr-source-file-source sentence-pane';
     const bar=document.createElement('div');bar.className='ocr-source-file-toolbar';
     const select=document.createElement('select');select.className='ocr-source-file-select';
@@ -115,7 +51,7 @@ function addPanel(dockview,id,component,title,position){
   const panel=dockview.addPanel({id,component,title,...(position?{position}:{})});
   panel.group.header.hidden=true;panel.group.relayout();return panel;
 }
-// AI comparison left; source, Markdown reading pane and AG stacked right.
+// AI comparison left; final source and Markdown preview stacked right.
 export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const resources={};
   let comparison=null,session=null,visible=null,active=null,all=false,sized=false;
@@ -142,18 +78,16 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
     createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt)});
   const source=addPanel(dockview,'source','source','最终原句');
   addPanel(dockview,'comparison','comparison','AI 比较',{referencePanel:source,direction:'left'});
-  const grid=addPanel(dockview,'outline','outline','翻译表',{referencePanel:source,direction:'below'});
   const preview=addPanel(dockview,'preview','preview','MD 预览',{referencePanel:source,direction:'below'});
   function activate(){
     const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;
     dockview.layout(w,h);
-    if(!sized){source.api.setSize({width:Math.round(w*.4)});grid.api.setSize({height:Math.round(h*.30)});preview.api.setSize({height:Math.round(h*.30)});sized=true;}
+    if(!sized){source.api.setSize({width:Math.round(w*.4)});preview.api.setSize({height:Math.round(h*.5)});sized=true;}
     resources.comparison?.layout();resources.source?.layout();resources.preview?.layout();
   }
-  return Object.freeze({setTransmRows(rows,next=null){
+  return Object.freeze({setTransmRows(_rows,next=null){
     const previous=active;if(next!==comparison)session=next?createAdoptionSession(next):null;comparison=next;if(!next)all=false;
     resources.comparison?.sync(next?.aiIDs??[]);
-    resources.grid?.setTransmRows(rows);
     render(previous);
     activate();
   },activate,dispose(){dockview.dispose();}});

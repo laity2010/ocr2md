@@ -36,12 +36,12 @@ try{
       assert.equal(release.name,'lab-transm');
       assert.match(release.version,/^lab-transm-\d{8}-\d{6}$/);
       assert.equal(await page.locator('#build-version').innerText(),release.version.match(/(\d{8}-\d{4})\d{2}$/)[1]);
-      assert.equal(await page.locator('#workspace .dv-content-container').count(),4);
+      assert.equal(await page.locator('#workspace .dv-content-container').count(),3);
       assert.equal(await page.locator('#workspace').isVisible(),false);
       assert.equal(await page.locator('#transm-md-preview').count(),1);
       assert.equal(await page.locator('#transm-md-preview').textContent(),'');
       assert.equal(await page.locator('#settings-workspace').isVisible(),true);
-      assert.equal(await page.locator('#workspace .ocr-ag-module-select').isDisabled(),true);
+      assert.equal(await page.locator('#workspace .ocr-outline-pane,#workspace .ocr-ag-toolbar,#workspace .ag-root-wrapper').count(),0);
       assert.equal(await page.locator('.ocr-frame-back').count(),0);
       assert.equal((await page.locator('#editor .cm-content').innerText()).trim(),'');
       assert.equal(await page.locator('#workspace .ag-row').count(),0);
@@ -126,7 +126,7 @@ try{
       assert.equal(await settingsNav.evaluate(node=>node.querySelectorAll('optgroup').length),1);
       assert.equal(await settingsNav.evaluate(node=>node.querySelectorAll('optgroup option').length),1);
       assert.equal(await page.locator('.ocr-frame-back').count(),0);
-      assert.equal(await page.locator('#workspace .dv-content-container').count(),4);
+      assert.equal(await page.locator('#workspace .dv-content-container').count(),3);
       assert.equal(await page.locator('#workspace').isVisible(),false);
       assert.equal(await page.locator('#workspace #editor .cm-content').evaluate(el=>getComputedStyle(el).fontSize),'20px');
       assert.deepEqual(apis,[],
