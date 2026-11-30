@@ -1,8 +1,8 @@
 # Lab-Translation · 待译州
 
-## 当前职责 · WP07A
+## 当前职责 · WP07D2
 
-本州显示名称「待译工作台」。唯一任务是生产待译句表（translation）及其 sentences.json，包含原句读取、保护占位符、回填清单、翻译 Prompt 和 Google Drive 交接。技术标识 lab-translation、URL、浏览器设置键、SQLite 表名和任务协议均不变。独立校译州 lab-transm 将从已验收 lab-frame 空框另建，负责加载校译结果、transm 管辖、校正与译文仲裁及最终互译输出。当前尚未新建该州；WP06A/BR/C 已验收的 transm 导入及浏览继续可用，接管验收后才撤除原州对应 UI 和写入端口。保持既有数据库及答卷文件原状，不做数据迁移，不在本州继续实现仲裁。下游使用公开只读契约，不直接写入 translation 或上游表。
+本州显示名称「待译工作台」。唯一任务是生产待译句表（translation）及其 sentences.json，包含原句读取、保护占位符、回填清单、翻译 Prompt 和 Google Drive 交接。技术标识 lab-translation、URL、浏览器设置键、SQLite 表名和任务协议均不变。独立校译州 lab-transm 已建立，WP07D2 撤除本州 transm 导入与浏览及旧写入端口，由新州接管。保持既有数据库及答卷文件原状，不做数据迁移，不在本州继续实现仲裁。下游使用公开只读契约，不直接写入 translation 或上游表。
 
 门户卡片由本州发布器在原统一发布锁内按自身 article ID 添加或更新；保持其他卡片字节不变，门户摘要与 manifest 同步，重复发布幂等。卡片身份重复或结构不明确时拒绝覆盖。
 
@@ -137,3 +137,8 @@ WP06A 仅数据底座，不新增导航或 AG；WP06B/C/D 分别为导入弹窗�
 ## WP06C · 翻译基础表
 
 复用已存在 GET transm/load，译句表就绪后、导入成功后、主动选择表项及刷新时只读发现；仅 state=ready 显示 transm 组的「翻译表」子项，不虚构未建表选项，不扫描或初始化。独立任务身份及取消保护，换目录清空旧结果，加载失败不破坏译句表。复用同一 AG 实例及导航；点击翻译表显示每条持久记录（MDLine、句序、AI_ID、corrected、translated、状态、target_language、fingerprint、task_id、result_sha256），不合并 AI、不写入；旧指纹标识并与当前记录区分，旧行不定位当前原句。按 SQLite 联合主键生成唯一 AG 行身份；当前记录以 MDLine+句序复用原源码/预览定位，反向定位优先保留已选当前 AI 行。原句表列与筛选不变，两视图各自保留筛选模型；不改变阅读正文、Prompt、JSON 或后端。AG 下拉只显示当前视图，导航负责选择。测试：translation-transm-client.test.mjs、--transm-only 双浏览器（HTTP边界夹具），既有跨版本 AG 门禁。
+
+
+## WP07D2 · 校译权退役
+
+本州恢复 WP06 前已验收的待译业务接线（652b64f5），保留 WP07A/A2 的品牌、设置及发布机制。原 WP06 的 transm 模块与专属测试迁入校译州；相关历史段落仅为历史记录。旧 /labs/lab-translation/api/transm/* 一律 410，不读取或写入用户数据；GET transm/ownership 返回不含资料的退役回执 {owner:lab-transm,state:retired}，新校译州写入前必须核验。GET translation/load 及原准备、JSON、Prompt、交接能力不变。既有 SQLite 的 transm 表和答卷原样保留。禁止本州修改 transm。测试：test_transm_retired.py、原准备测试及跨版本 AG 筛选/Drive/JSON 交接浏览器回归。
