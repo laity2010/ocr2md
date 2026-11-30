@@ -102,3 +102,7 @@ Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码
 ## WP05A8R · 浏览器测试范围纠偏
 
 对齐审阅州 V2 的专项门禁：`node tests/cross-version-ag-filter.browser.test.mjs` 仅执行真实 Chromium/iPad-WebKit Type 表头原生过滤器、all/多值/清空及模型恢复，以及装载该表必要的前置流程。`node tests/translation-workspace.browser.test.mjs` 默认仍执行原 WP01–WP05A7 全部工作台回归，不删除任何原断言；SQL 导航/初始化/恢复变更仍须完成 COMM 第5节的实际双浏览器及直接数据测试，其他功能按变更影响验收。两个入口共享同一个真实页面夹具，使用私有 loopback 端口并校验预览的构建身份，避免超时残留的旧预览造成误判。发布器、业务源码和联邦门禁时限不变。原 WP05A7 的发布失败及隔离验收证据保留于 Git；本航点采用已验收隔离成果，沿原州分支正式集成发布。
+
+## WP05A10 · Prompt 模板与 GD 参数纠偏
+
+固定输出 handoff、input_json、output_directory、result_filename、input_status。输入和交付链接独立校验：有效值保留，缺失或无效值显示空字符串；任一缺项明确不可执行，不回退本机；无有效译句表时不保留旧任务身份或旧链接。默认正文明确 input_status 不可执行时禁止领取、校译、交付。只迁移 Git 中已知的 WP04/WP05A3/WP05A6–A7/WP05A9 默认正文（比较时统一 CRLF 和末尾换行），自定义正文和持久化原记录不被隐式覆盖。保持 Settings、导出 JSON、SQL、任务身份协议及联邦门禁不变。直接测试和 --drive-only 双浏览器专项验收。

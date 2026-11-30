@@ -7,6 +7,7 @@ import {sampleSnapshot} from './translation-original-fixture.mjs';
 import {preparedFixture} from './translation-preparation-fixture.mjs';
 import {createTranslationJSON} from '../ui/translation/export-json.js';
 import {DEFAULT_PROMPT,createPromptParameters} from '../ui/translation/prompt-document.js';
+import {historicalPromptBodies} from './translation-prompt-history-fixture.mjs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:net';
 import {readFileSync} from 'node:fs';
@@ -85,6 +86,10 @@ try{
        window.__promptClipboard.writes.push(text);return Promise.resolve();
      }}});
    });
+   if(driveOnly)await page.addInitScript(old=>{
+     const key='ocr2md.lab-translation.prompt.md.v1';
+     if(localStorage.getItem(key)===null)localStorage.setItem(key,old);
+   },historicalPromptBodies['14949ba']);
    await page.goto(HOST,{waitUntil:'domcontentloaded'});
    const settings=page.locator('#settings-workspace'),workspace=page.locator('#workspace'),grid=workspace.locator('.ocr-outline-grid');
    const nav=scope=>scope.locator('.ocr-source-file-select');
@@ -124,9 +129,19 @@ try{
      assert.equal(await settings.getByLabel('任务交接方式',{exact:true}).count(),0);
      assert.equal(await settingRow('driveInput').count(),1);assert.equal(await settingRow('driveDirectory').count(),1);
      await toTable();const blocked=await copy();
-     assert(blocked.includes('不可执行'));assert(!blocked.includes('input_json:'));assert(!blocked.includes('result_json:'));
+     if(driveOnly){
+       assert(blocked.startsWith(DEFAULT_PROMPT));
+       assert.equal(await page.evaluate(()=>localStorage.getItem('ocr2md.lab-translation.prompt.md.v1')),historicalPromptBodies['14949ba']);
+     }
+     assert(blocked.includes('不可执行'));assert(blocked.includes('input_json: ""'));assert(blocked.includes('output_directory: ""'));assert(blocked.includes('result_filename: "AI_ID.json"'));assert(!blocked.includes('result_json:'));
      await toSettings();
-     await enter('driveInput',inputControl,driveInput);await enter('driveDirectory',directoryControl,driveParent);
+     await enter('driveInput',inputControl,driveInput);
+     if(driveOnly){
+       await toTable();const partial=await copy();
+       assert(partial.includes('input_json: '+JSON.stringify(driveInput)));assert(partial.includes('output_directory: ""'));assert(partial.includes('不可执行'));
+       await toSettings();
+     }
+     await enter('driveDirectory',directoryControl,driveParent);
      await settings.locator('#settings-undo').click();assert.equal(await directoryControl.inputValue(),'');
      await settings.locator('#settings-redo').click();assert.equal(await directoryControl.inputValue(),driveParent);
      const beforeSave=JSON.parse(await page.evaluate(()=>localStorage.getItem('ocr2md.lab-translation.settings.json.v1')));
@@ -142,7 +157,7 @@ try{
      assert(newTaskCopy.includes(driveInput));assert(newTaskCopy.includes(JSON.parse((await createTranslationJSON(persisted.get('/demo/books/b'))).text).task_id));assert(!newTaskCopy.includes(JSON.parse((await createTranslationJSON(longPrepared)).text).task_id));
      await toSettings();await enter('driveDirectory',directoryControl,'');await toTable();
      const noFallback=await copy();
-     assert(noFallback.includes('不可执行'));assert(!noFallback.includes('input_json:'));assert(!noFallback.includes('result_json:'));assert(!noFallback.includes('/demo/books/b/trans/'));
+     assert(noFallback.includes('不可执行'));assert(noFallback.includes('input_json: '+JSON.stringify(driveInput)));assert(noFallback.includes('output_directory: ""'));assert(noFallback.includes('result_filename: "AI_ID.json"'));assert(!noFallback.includes('result_json:'));assert(!noFallback.includes('/demo/books/b/trans/'));
      assert.equal(fileReads,0,'no auxiliary workspace file reads');
      assert.deepEqual(errors,[]);
      console.log('TRANSLATION_DRIVE_ONLY_BROWSER_PASS',name,'two settings, no mode, undo/redo, explicit save/reload, current task, missing link blocks, no local fallback');
