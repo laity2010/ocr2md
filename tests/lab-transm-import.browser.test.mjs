@@ -19,7 +19,7 @@ try{
    const page=await browser.newPage({viewport:name==='iPad-WebKit'?{width:774,height:1032}:{width:1180,height:860},hasTouch:true});
    const errors=[],requests=[],probes=[],loads=[],forbidden=[];
    page.on('pageerror',e=>errors.push(e.message));
-   page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/api/')&&!p.startsWith('/labs/lab-frame/api/workspace-io/')&&!p.startsWith('/labs/lab-translation/api/transm/'))forbidden.push(p);});
+   page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/api/')&&!p.startsWith('/labs/lab-frame/api/workspace-io/')&&!p.startsWith('/labs/lab-transm/api/transm/'))forbidden.push(p);});
    let denied=false,failImport=true,hold=null;
    const task=path=>createHash('sha256').update(path).digest('hex');
    const base=path=>({source_line:1,sentence_index:0,AI_ID:'gpt',corrected:'Heading',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
@@ -30,7 +30,7 @@ try{
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
    await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
    await page.route('**/labs/lab-frame/api/workspace-io/probe',r=>{probes.push(r.request().postDataJSON().workspace);return denied?r.fulfill({status:403,json:{error:'denied'}}):r.fulfill({json:{verified:true,readable:true,writable:true}});});
-   await page.route('**/labs/lab-translation/api/transm/**',async r=>{
+   await page.route('**/labs/lab-transm/api/transm/**',async r=>{
      const u=new URL(r.request().url()),operation=u.pathname.split('/').at(-1);
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);

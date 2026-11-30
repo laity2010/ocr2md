@@ -3,7 +3,7 @@ export async function requestTransm(operation,{path,taskId},mode,signal,plan,{fe
   const digest=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
   if(!['preview','import'].includes(operation)||!['incremental','full'].includes(mode)||!digest(taskId)||!path?.startsWith('/')||operation==='import'&&!digest(plan))throw Error('校译导入参数无效');
   const body={workspace:path,mode};if(operation==='import')body.plan_sha256=plan;
-  const response=await fetcher('/labs/lab-translation/api/transm/'+operation,{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
+  const response=await fetcher('/labs/lab-transm/api/transm/'+operation,{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
   const value=await response.json().catch(()=>null);
   if(!response.ok)throw Error(value?.error||'HTTP '+response.status);
   if(signal?.aborted)throw Error('请求已取消');
@@ -14,7 +14,7 @@ export async function requestTransm(operation,{path,taskId},mode,signal,plan,{fe
 
 /** Read the existing result table; do not initialize or rescan answer files. */
 export async function loadTransm(path,taskId,{fetcher=fetch,signal}={}){
-  const response=await fetcher('/labs/lab-translation/api/transm/load?'+new URLSearchParams({workspace:path}),{method:'GET',cache:'no-store',credentials:'same-origin',signal});
+  const response=await fetcher('/labs/lab-transm/api/transm/load?'+new URLSearchParams({workspace:path}),{method:'GET',cache:'no-store',credentials:'same-origin',signal});
   const value=await response.json().catch(()=>null);
   if(!response.ok)throw Error(value?.error||'HTTP '+response.status);
   if(signal?.aborted)throw Error('翻译表加载已取消');

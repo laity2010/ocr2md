@@ -9,8 +9,8 @@ test('WP06A fixed request parameters and plan-bound receipt',async()=>{
  await requestTransm('preview',context,'incremental',undefined,undefined,{fetcher});
  await requestTransm('import',context,'incremental',undefined,plan,{fetcher});
  assert.deepEqual(requests,[
- ['/labs/lab-translation/api/transm/preview','POST','same-origin',{workspace:'/book',mode:'incremental'}],
- ['/labs/lab-translation/api/transm/import','POST','same-origin',{workspace:'/book',mode:'incremental',plan_sha256:plan}]]);
+ ['/labs/lab-transm/api/transm/preview','POST','same-origin',{workspace:'/book',mode:'incremental'}],
+ ['/labs/lab-transm/api/transm/import','POST','same-origin',{workspace:'/book',mode:'incremental',plan_sha256:plan}]]);
 });
 test('wrong task or plan, HTTP failure, abort and missing plan rejected',async()=>{
  const fetcher=value=>async()=>({ok:true,json:async()=>value});
@@ -26,7 +26,7 @@ test('read-only existing table, independent AI rows and historical fingerprints'
  const r={source_line:1,sentence_index:0,fingerprint:'d'.repeat(64),AI_ID:'gpt',target_language:'zh-CN',corrected:'Heading',translated:'标题',task_id:taskId,result_sha256:'e'.repeat(64)};
  const value={schema:'ocr2md-transm/v1',state:'ready',task_id:taskId,rows:[r,{...r,AI_ID:'muse'}],stale_rows:[{...r,fingerprint:'f'.repeat(64)}]};
  const loaded=await loadTransm('/book',taskId,{fetcher:async(url,o)=>{
-  assert.equal(url,'/labs/lab-translation/api/transm/load?workspace=%2Fbook');assert.equal(o.method,'GET');assert.equal(o.credentials,'same-origin');assert.equal(o.body,undefined);
+  assert.equal(url,'/labs/lab-transm/api/transm/load?workspace=%2Fbook');assert.equal(o.method,'GET');assert.equal(o.credentials,'same-origin');assert.equal(o.body,undefined);
   return {ok:true,json:async()=>value};
  }});
  assert.deepEqual(loaded.rows.map(x=>[x.AI_ID,x.stale]),[['gpt',false],['muse',false],['gpt',true]]);
