@@ -22,10 +22,11 @@ try{
    page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/api/')&&!p.startsWith('/labs/lab-frame/api/workspace-io/')&&!p.startsWith('/labs/lab-transm/api/transm/'))forbidden.push(p);});
    let denied=false,failImport=true,hold=null;
    const task=path=>createHash('sha256').update(path).digest('hex');
-   const base=path=>({source_line:1,sentence_index:0,AI_ID:'gpt',corrected:'Heading',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
+   const base=path=>({source_line:1,sentence_index:0,AI_ID:'gpt',corrected:'Heading\n',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
+   const source_rows=[{source_line:1,sentence_index:0,raw:'Heding\n',translatable:true,protected:[]},{source_line:2,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
    const saved=new Map();
    const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
-   saved.set('/demo/books/c',existing('/demo/books/c'));
+   saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse'},{...base('/demo/books/c'),AI_ID:'grok'}]});
    await page.route('**/labs/lab-frame/api/workspace-io/session',r=>r.fulfill({json:{authorized:true}}));
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
    await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
@@ -35,7 +36,7 @@ try{
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
        if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
-       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),rows:v?.rows??[],stale_rows:v?.stale_rows??[]};
+       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[]};
        if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
        return r.fulfill({json:reply});
      }
@@ -69,21 +70,43 @@ try{
      await page.waitForFunction(path=>document.querySelector('[aria-label="当前资料目录"]')?.value===path,path);
    }
    async function bind(path,status){await adopt(path);await waitStatus(status);assert.equal(probes.at(-1),path);}
-   async function checkRows(){
-     await waitStatus('✓ 翻译表 · 3 条');
+   async function checkRows(three=false){
+     const count=three?4:3,ids=three?['gpt','grok','muse']:['gpt','muse'];
+     await waitStatus('✓ 翻译表 · '+count+' 条');
      await workspace.waitFor({state:'visible'});
      await page.waitForFunction(()=>document.querySelector('#workspace .ocr-ag-module-select')?.value==='transm');
      assert.equal(await nav(workspace).inputValue(),'transm');
      assert.equal(await workspace.locator('.ocr-ag-module-select').inputValue(),'transm');
-     await page.waitForFunction(()=>new Set([...document.querySelectorAll('#workspace .ag-row[row-id]')].map(n=>n.getAttribute('row-id'))).size===3);
+     await page.waitForFunction(count=>new Set([...document.querySelectorAll('#workspace .ag-row[row-id]')].map(n=>n.getAttribute('row-id'))).size===count,count);
      await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=72);
      const cells=grid.locator('.ag-cell[col-id="AI_ID"]');await cells.first().waitFor({state:'visible'});
-     await page.waitForFunction(()=>document.querySelectorAll('#workspace .ag-cell[col-id="AI_ID"]').length===3);
-     assert.deepEqual((await cells.allTextContents()).sort(),['gpt','gpt','muse']);
+     await page.waitForFunction(count=>document.querySelectorAll('#workspace .ag-cell[col-id="AI_ID"]').length===count,count);
+     assert.deepEqual((await cells.allTextContents()).sort(),['gpt',...ids].sort());
      await cells.filter({hasText:'muse'}).click();
      await page.waitForFunction(()=>document.querySelector('#workspace .ag-row-selected [col-id="AI_ID"]')?.textContent==='muse');
-     assert.equal((await workspace.locator('#editor .cm-content').innerText()).trim(),'');
-     assert.equal(await workspace.locator('.dv-content-container').count(),4);
+     assert.equal((await workspace.locator('#editor .cm-content').innerText()).trim(),'Heding\nSecond line.');
+     assert.equal(await workspace.locator('.dv-content-container').count(),ids.length+2);
+     assert.deepEqual(await workspace.locator('[data-ai-pane]').evaluateAll(nodes=>nodes.map(n=>n.dataset.aiPane).sort()),ids);
+     assert.equal(await workspace.locator('.ocr-detached-pdf-pane,.ocr-preview-pane').count(),0);
+     assert(await workspace.getByRole('checkbox',{name:'全部',exact:true}).isDisabled());
+     const layout=await workspace.evaluate(el=>{
+       const rect=s=>el.querySelector(s).getBoundingClientRect().toJSON();
+       return {source:rect('#editor'),grid:rect('.ocr-outline-pane'),ai:[...el.querySelectorAll('[data-ai-pane]')].map(n=>n.getBoundingClientRect().toJSON()),width:el.clientWidth,height:el.clientHeight};
+     });
+     assert(Math.abs(layout.source.x-layout.grid.x)<6,JSON.stringify(layout));
+     assert(layout.grid.y>=layout.source.bottom-4,JSON.stringify(layout));
+     assert(layout.ai.every(r=>r.right<=layout.source.x+3),JSON.stringify(layout));
+     assert(Math.abs(layout.source.width/layout.width-.4)<.075,JSON.stringify(layout));
+     assert(Math.max(...layout.ai.map(r=>r.height))-Math.min(...layout.ai.map(r=>r.height))<20,JSON.stringify(layout));
+     for(const id of ids){
+       const pane=workspace.locator('[data-ai-pane="'+id+'"]');
+       assert.equal((await pane.locator('.cm-content').innerText()).trim(),'Heading');
+       assert(await pane.getByRole('checkbox',{name:'采用 '+id}).isDisabled());
+     }
+     await workspace.locator('#editor .cm-line').nth(1).click();
+     await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-content')].every(el=>el.textContent.includes('缺失句')));
+     await cells.filter({hasText:'muse'}).click();
+     await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-content')].every(el=>el.textContent.includes('Heading')));
    }
    await settings.locator('.ag-row').first().waitFor();assert.equal(await settings.locator('.ag-row').count(),4);
    assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);assert.equal(loads.length,0);
@@ -117,7 +140,7 @@ try{
    let release,started;const promise=new Promise(r=>release=r),startedPromise=new Promise(r=>started=r);hold={path:'/demo/books/c',promise,started};
    await adopt('/demo/books/c');await startedPromise;
    await bind('/demo/books/d','尚无翻译表');release();await sleep(200);assert.equal(await option(settings).count(),0);
-   await bind('/demo/books/c','已有翻译表');await chooseNav(settings,'transm');await checkRows();
+   await bind('/demo/books/c','已有翻译表');await chooseNav(settings,'transm');await checkRows(true);
    await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
    denied=true;await bind('/demo/books/d','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
    assert.equal(requests.filter(x=>x.operation==='import').length,3);assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);

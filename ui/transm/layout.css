@@ -1,0 +1,24 @@
+/* V2 WP04: use the already-shared V1 Obsidian/Everforest styles and dynamic
+   Frame Sarasa font setting. Override only Frame's empty-editor background. */
+#workspace .ocr-cm-source.v2-source-session .cm-editor{
+  background:var(--ob-bg,#2f383e);color:var(--ob-fg,#d3c6aa);
+  line-height:1.5;
+}
+#workspace .ocr-cm-source.v2-source-session .cm-scroller{
+  background:var(--ob-bg,#2f383e);color:var(--ob-fg,#d3c6aa);
+}
+
+#workspace .sentence-pane{display:flex;flex-direction:column;min-width:0;min-height:0}
+#workspace .sentence-pane .frame-editor{height:auto;flex:1 1 0;min-height:0}
+#workspace .sentence-engine-label{font:calc(12px * var(--ocr-frame-scale)) "OCR2MD Sarasa",monospace;color:#d3c6aa;white-space:nowrap}
+
+
+#workspace .sentence-review-check{display:inline-flex;align-items:center;gap:3px;white-space:nowrap;flex:none;font:calc(12px * var(--ocr-frame-scale)) "OCR2MD Sarasa",monospace;color:#d3c6aa;cursor:pointer}
+#workspace .sentence-review-check input{margin:0;width:15px;height:15px;accent-color:#a7c080}
+#workspace .sentence-review-check:has(input:checked){color:#a7c080;font-weight:700}
+#workspace .sentence-review-check:has(input:disabled){opacity:.45;cursor:default}
+
+
+#workspace .sentence-review-check{margin-left:auto}
+
+#workspace .ocr-sb-active-line{background:rgba(233,172,101,.16)}

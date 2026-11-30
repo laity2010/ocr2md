@@ -54,7 +54,7 @@ function syncNavigation(){
 function clearTable(){tableRequest?.abort();tableRequest=null;table=null;transmActions.close();frame.setTransmRows(null);}
 function enterTransm(){
   if(table?.state!=='ready')return;
-  currentModule='transm';frame.setTransmRows(table.rows);$('workspace').hidden=false;$('settings-workspace').hidden=true;
+  currentModule='transm';frame.setTransmRows(table.rows,table.comparison);$('workspace').hidden=false;$('settings-workspace').hidden=true;
   topStatus('✓ 翻译表 · '+table.rows.length+' 条 · 当前 '+table.rows.filter(r=>!r.stale).length+' · 旧指纹 '+table.rows.filter(r=>r.stale).length,'ok');
   syncNavigation();frame.activate();
 }

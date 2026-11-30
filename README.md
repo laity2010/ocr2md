@@ -27,3 +27,8 @@
 ## WP07D1 · 校译管辖权接管
 
 本州 API /labs/lab-transm/api/transm/{load,preview,import}，沿用 WP06A 原有事务、DDL、联合主键、指纹、预检计划和保护占位符校验。通过待译州公开 GET translation/load 读取经上游核验的只读快照，不导入其 Python 私有包，不 SELECT translation。唯一可写域 transm；上游及答卷均只读。任务 JSON 序列化与回填纯函数复用原协议。新写入入口先核对旧州公开 GET transm/ownership 退役回执（410, owner=lab-transm, state=retired），否则拒绝导入；旧州回退也会使新写入失败关闭，避免双写。WP07D2 退役旧端口及 UI 后发布本州，期间不重建 SQLite。原布局及仲裁未变。
+
+
+## WP07E1 · 分句州式动态比较布局
+
+复用分句州 c95b7391 的 Dockview 装配顺序、左侧比较窗/右上源码/右下 AG（默认 60/40，右下 AG 高 40%）及工具栏样式。实际 AI_ID 来自当前有效校译记录，按 ID 排序，动态等高，支持 Dockview 分隔线调节；未加载或只有历史记录时显示空的 AI 比较占位，不伪造 AI。保留翻译基础表逐条记录、筛选、导入及设置。撤除 Markdown/PDF 预览和切分控制；右侧源码完整只读，原文行焦点及 AG 当前行切换驱动左窗仅显示当前 MDLine 的校正回填，缺答标记、历史不参与。公开 transm/load 从同一已核验快照附加 source_rows（source_line、sentence_index、raw、protected、translatable）；不增读写端口、表、用户数据或持久化权威。复用原回填纯函数。全部与采用控件预留禁用，筛选、差异高亮、CM6 仲裁和持久化留 WP07E2–E4。API 及投影直接测试、双浏览器布局/动态 AI/原导入回归。

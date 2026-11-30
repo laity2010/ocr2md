@@ -1,3 +1,4 @@
+import {createComparison} from './comparison.js';
 /** WP06A server owns the scan and transaction. Only send its fixed parameters. */
 export async function requestTransm(operation,{path,taskId},mode,signal,plan,{fetcher=fetch}={}){
   const digest=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
@@ -27,5 +28,9 @@ export async function loadTransm(path,taskId,{fetcher=fetch,signal}={}){
     if(seen.has(key))throw Error('翻译表行身份重复');seen.add(key);
     return Object.freeze({...r,stale});
   }
-  return Object.freeze({state:value.state,taskId:value.task_id,rows:Object.freeze([...value.rows.map(r=>row(r,false)),...value.stale_rows.map(r=>row(r,true))])});
+  const rows=Object.freeze([...value.rows.map(r=>row(r,false)),...value.stale_rows.map(r=>row(r,true))]);
+  if(!Array.isArray(value.source_rows)||value.state==='missing'&&value.source_rows.length)throw Error('原句快照无效');
+  const sourceRows=Object.freeze(value.source_rows.map(r=>Object.freeze({...r,protected:Object.freeze(r.protected.map(p=>Object.freeze({...p})))})));
+  const comparison=createComparison(sourceRows,rows);
+  return Object.freeze({state:value.state,taskId:value.task_id,rows,comparison});
 }
