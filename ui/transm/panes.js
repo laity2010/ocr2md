@@ -93,9 +93,9 @@ export function mountComparisons(host,onAdopt){
   }
  }
  sync([]);
- return {sync,show(comparison,line,session){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};if(pane.display!==display){pane.editor.setText(display.text,{marks:display.marks});pane.display=display;}
+ return {sync,show(comparison,line,session,locked=false){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};if(pane.display!==display){pane.editor.setText(display.text,{marks:display.marks});pane.display=display;}
    const state=id&&line&&session?session.state(line.id,id):{enabled:false,checked:false,indeterminate:false};
-   pane.input.disabled=!state.enabled;pane.input.checked=state.checked;pane.input.indeterminate=state.indeterminate;
+   pane.input.disabled=locked||!state.enabled;pane.input.checked=state.checked;pane.input.indeterminate=state.indeterminate;
   }},
   layout(){for(const pane of panes.values())pane.editor.layout();},
   dispose(){for(const pane of panes.values())pane.editor.dispose();panes.clear();}};

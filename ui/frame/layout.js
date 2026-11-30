@@ -9,7 +9,7 @@ import '../outline-grid.css';
 import '../ag-enum-filter-shared.css';
 import '../settings-module.css';
 import '../transm/layout.css';
-function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt){
+function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt,onHistory){
   const element=document.createElement('div');
   let owned=null;
   if(name==='source'){
@@ -30,7 +30,7 @@ function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAd
     undo.textContent='↶';undo.setAttribute('aria-label','撤销');undo.title='没有绑定文档';undo.disabled=true;
     const redo=document.createElement('button');redo.type='button';redo.id='redo';
     redo.textContent='↷';redo.setAttribute('aria-label','重做');redo.title='没有绑定文档';redo.disabled=true;
-    actions.append(undo,redo);
+    resources.undo=undo;resources.redo=redo;undo.onclick=()=>onHistory("undo");redo.onclick=()=>onHistory("redo");actions.append(undo,redo);
     const all=reviewCheck('全部','全部','显示全部最终原句；默认只显示校正分歧');
     resources.all=all.querySelector('input');resources.all.addEventListener('change',()=>onAll(resources.all.checked));
     bar.append(select,actions,all);element.append(bar);
@@ -54,28 +54,38 @@ function addPanel(dockview,id,component,title,position){
 // AI comparison left; final source and Markdown preview stacked right.
 export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const resources={};
-  let comparison=null,session=null,visible=null,active=null,all=false,sized=false,lastWidth=0,lastHeight=0,disposed=false;
+  let comparison=null,session=null,sessionKey=null,visible=null,active=null,all=false,sized=false,lastWidth=0,lastHeight=0,disposed=false,locked=false;
   function showLine(line,scroll=false,previewScroll=true){
     active=line?.id??null;resources.source?.select(line,scroll);
-    resources.comparison?.show(comparison,line,session);
+    resources.comparison?.show(comparison,line,session,locked);
     resources.preview?.select(line,previewScroll);
+    const depth=session?.depth();resources.undo.disabled=locked||!depth?.undo;resources.redo.disabled=locked||!depth?.redo;
+    resources.undo.title="撤销采用";resources.redo.title="重做采用";
   }
   const onLocate=id=>{const line=visible?.byLine.get(id);if(line)showLine(line,true);};
   const onSelection=pos=>showLine(visible?.at(pos));
-  function render(previous,local=false){
+  function render(previous,local=false,changedId=previous){
     const old=visible;visible=session?.project(all)??null;
-    const before=local?old?.byLine.get(previous):null,after=local?visible?.byLine.get(previous):null;
+    const before=local?old?.byLine.get(changedId):null,after=local?visible?.byLine.get(changedId):null;
     if(before&&after)resources.source?.applyChanges(adoptionChanges(before,after));
-    else resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
+    else if(!local)resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
     resources.preview?.setProjection(visible);
     resources.all.checked=all;resources.all.disabled=!comparison;
     const line=visible?.byLine.get(previous)??visible?.lines.find(l=>l.id>=previous)??visible?.lines.at(-1);
     showLine(previous==null?visible?.lines[0]:line,!local,!local);
   }
   function onAll(checked){if(!comparison)return;const previous=active;all=checked;render(previous);}
-  function onAdopt(ai,checked){if(active!==null&&session?.adopt(active,ai,checked))render(active,true);}
+  function onAdopt(ai,checked){if(!locked&&active!==null&&session?.adopt(active,ai,checked))render(active,true);}
+  function onHistory(direction){
+    if(locked)return;
+    const line=session?.history(direction);if(line==null)return;
+    // Only the changed MDLine receives a document transaction. Focus the
+    // affected line when visible, including when undo crosses MDLines.
+    const oldActive=active;render(oldActive,true,line);
+    if(visible?.byLine.has(line)&&line!==oldActive)showLine(visible.byLine.get(line),true);
+  }
   const dockview=createDockview(container,{theme:themeAbyss,disableAutoResizing:true,
-    createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt)});
+    createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt,onHistory)});
   const source=addPanel(dockview,'source','source','最终原句');
   addPanel(dockview,'comparison','comparison','AI 比较',{referencePanel:source,direction:'left'});
   const preview=addPanel(dockview,'preview','preview','MD 预览',{referencePanel:source,direction:'below'});
@@ -99,10 +109,19 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   }
   const observer=new ResizeObserver(()=>activate());
   observer.observe(container);
-  return Object.freeze({setTransmRows(_rows,next=null){
-    const previous=active;if(next!==comparison)session=next?createAdoptionSession(next):null;comparison=next;if(!next)all=false;
-    resources.comparison?.sync(next?.aiIDs??[]);
+  return Object.freeze({setTransmRows(rows,next=null,options={}){
+    const previous=active;
+    const reuse=next&&session&&options.key&&options.key===sessionKey&&options.revision===session.revision();
+    if(!reuse&&next!==comparison){
+      if(session?.pending())throw Error('采用尚未保存，禁止替换会话');
+      session?.dispose();session=next?createAdoptionSession(next,{rows:rows??[],...options}):null;
+      comparison=next;sessionKey=options.key??null;
+    }
+    if(!next)all=false;
+    resources.comparison?.sync(comparison?.aiIDs??[]);
     render(previous);
     activate();
-  },activate,dispose(){disposed=true;observer.disconnect();dockview.dispose();}});
+  },hasPending:()=>session?.pending()??false,flush:()=>session?.flush()??Promise.resolve(true),
+  setLocked(value){locked=value;showLine(visible?.byLine.get(active),false,false);},
+  activate,dispose(){disposed=true;session?.dispose();observer.disconnect();dockview.dispose();}});
 }

@@ -20,7 +20,7 @@ try{
    const errors=[],requests=[],probes=[],loads=[],forbidden=[];
    page.on('pageerror',e=>errors.push(e.message));
    page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/api/')&&!p.startsWith('/labs/lab-frame/api/workspace-io/')&&!p.startsWith('/labs/lab-transm/api/transm/'))forbidden.push(p);});
-   let denied=false,failImport=true,hold=null;
+   let denied=false,failImport=true,hold=null,failAdopt=false;
    const task=path=>createHash('sha256').update(path).digest('hex');
    const base=path=>({source_line:2,sentence_index:0,AI_ID:'gpt',corrected:'Heading abc.\n',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
    const source_rows=[{source_line:1,sentence_index:0,raw:'# Intro\n',translatable:false,protected:[]},{source_line:2,sentence_index:0,raw:'Heding! abc?\n',translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
@@ -31,17 +31,31 @@ try{
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
    await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
    await page.route('**/labs/lab-frame/api/workspace-io/probe',r=>{probes.push(r.request().postDataJSON().workspace);return denied?r.fulfill({status:403,json:{error:'denied'}}):r.fulfill({json:{verified:true,readable:true,writable:true}});});
+   const revision=path=>createHash('sha256').update(JSON.stringify(saved.get(path)??null)).digest('hex');
    await page.route('**/labs/lab-transm/api/transm/**',async r=>{
      const u=new URL(r.request().url()),operation=u.pathname.split('/').at(-1);
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
        if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
-       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[]};
+       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)};
        if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
        return r.fulfill({json:reply});
      }
      assert.equal(r.request().method(),'POST');
      const p=r.request().postDataJSON();requests.push({operation,...p});
+     if(operation==='adopt'){
+       assert.deepEqual(Object.keys(p).sort(),['adoption_revision','changes','workspace']);
+       assert.equal(p.adoption_revision,revision(p.workspace));const stored=saved.get(p.workspace);assert(stored);
+       if(failAdopt)return r.fulfill({status:503,json:{error:'模拟保存失败'}});
+       for(const c of p.changes){
+         assert.deepEqual(Object.keys(c).sort(),['AI_ID','field','fingerprint','sentence_index','source_line']);
+         assert.equal(c.field,'adopted_corrected');
+         assert(stored.rows.some(row=>row.fingerprint===c.fingerprint&&row.source_line===c.source_line&&row.sentence_index===c.sentence_index));
+         for(const row of stored.rows)if(row.source_line===c.source_line&&row.sentence_index===c.sentence_index&&row.fingerprint===c.fingerprint)
+           row.adopted_corrected=Number(row.AI_ID===c.AI_ID);
+       }
+       return r.fulfill({json:{schema:'ocr2md-transm/v1',state:'adopted',task_id:task(p.workspace),adoption_revision:revision(p.workspace),updated:p.changes.length}});
+     }
      const present=saved.has(p.workspace),plan_sha256=createHash('sha256').update(p.workspace+p.mode+String(present)).digest('hex');
      const inserted=present?0:2,updated=present&&p.mode==='full'?2:0,skipped=present&&p.mode==='incremental'?2:0;
      const result={schema:'ocr2md-transm/v1',state:operation==='import'?'imported':'preview',mode:p.mode,task_id:task(p.workspace),plan_sha256,table_exists:present||operation==='import',
@@ -149,6 +163,14 @@ try{
      assert.equal(await caret(),10);
      assert.deepEqual(await sourceText(),['Heading abc?','']);assert.equal(await choose('gpt').isChecked(),false);
      assert.equal(await preview.locator('p').textContent(),'Heading abc?');
+     await workspace.locator('#undo').click();
+     assert.deepEqual(await sourceText(),['Heading abc.','']);
+     assert.equal(await choose('gpt').isChecked(),true);
+     assert.equal(await preview.locator('p').textContent(),'Heading abc.');
+     await workspace.locator('#redo').click();
+     assert.deepEqual(await sourceText(),['Heading abc?','']);
+     assert.equal(await choose('muse').isChecked(),true);
+     assert.equal(await preview.locator('p').textContent(),'Heading abc?');
      await all.check();
      assert.deepEqual(await sourceText(),['# Intro','Heading abc?','Second line.','']);
      assert.equal(await preview.locator('h1').textContent(),'Intro');
@@ -166,7 +188,7 @@ try{
      assert.equal(await workspace.locator('#editor .ocr-sb-active-line').first().textContent(),'# Intro');
      assert.equal(await preview.locator('h1.transm-preview-active').count(),1);
      await all.uncheck();
-     assert.deepEqual(await sourceText(),['Heding! abc?','']);assert.equal(requests.length,before);
+     assert.deepEqual(await sourceText(),['Heding! abc?','']);assert(requests.slice(before).every(r=>r.operation==='adopt'));
      assert.equal(await preview.locator('p').textContent(),'Heding! abc?');
      assert.equal(await preview.locator('h1').count(),0);
      await all.check();
@@ -180,7 +202,9 @@ try{
      await page.waitForFunction(()=>document.querySelector('[data-ai-pane="gpt"] .cm-content .transm-correction-added.transm-correction-agreed')?.textContent==='a');
      await all.uncheck();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===2);
-     assert.deepEqual(await gutter(),['2']);assert.equal(requests.length,before);
+     assert.deepEqual(await gutter(),['2']);assert(requests.slice(before).every(r=>r.operation==='adopt'));
+     await page.locator('#global-save').click();
+     await waitStatus('已保存');
    }
    await settings.locator('.ag-row').first().waitFor().catch(e=>{console.error('STARTUP',errors);throw e;});assert.equal(await settings.locator('.ag-row').count(),4);
    assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);assert.equal(loads.length,0);
@@ -204,17 +228,51 @@ try{
    await page.locator('#global-save').click();
    await page.waitForFunction(()=>JSON.parse(localStorage.getItem('ocr2md.lab-transm.settings.json.v1')||'{}').settings?.['workspace.dataDirectory']?.value==='/demo/books/b');
    await waitStatus('已有翻译表');
+   await chooseNav(settings,'transm');
+   await workspace.getByRole('checkbox',{name:'采用 gpt',exact:true}).check();
+   await waitStatus('校正采用已保存');
+   assert.equal(saved.get('/demo/books/b').rows.find(x=>x.AI_ID==='gpt').adopted_corrected,1);
+   const beforeReload=requests.length;
    await page.reload({waitUntil:'domcontentloaded'});
    await workspace.waitFor({state:'visible'}).catch(async error=>{
      console.log('RELOAD_STATE',await page.locator('#status').textContent(),JSON.stringify({probes,loads,errors}));throw error;
    });
-   await checkRows();
+   await waitStatus('✓ 翻译表 ·');
+   assert.equal(requests.length,beforeReload,'startup restoration is GET only');
+   const persisted=workspace.getByRole('checkbox',{name:'采用 gpt',exact:true});
+   assert.equal(await persisted.isChecked(),true);
+   assert.equal(await workspace.locator('#transm-md-preview p').textContent(),'Heading abc.');
+   assert.equal(await workspace.locator('#undo').isDisabled(),true);
+   // Failed idle save retains the new choice and allows explicit retry.
+   failAdopt=true;
+   await persisted.uncheck();
+   await waitStatus('尚未确认保存');
+   assert.equal(await workspace.locator('#transm-md-preview p').textContent(),'Heding! abc?');
+   assert.equal(await workspace.locator('#undo').isDisabled(),false);
+   failAdopt=false;await page.locator('#global-save').click();await waitStatus('校正采用已保存');
+   assert.equal(saved.get('/demo/books/b').rows.find(x=>x.AI_ID==='gpt').adopted_corrected,0);
+   await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
+   await chooseNav(settings,'transm');await checkRows();
    await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
    // Delay an old directory's load, change directory, then release old result.
    let release,started;const promise=new Promise(r=>release=r),startedPromise=new Promise(r=>started=r);hold={path:'/demo/books/c',promise,started};
    await adopt('/demo/books/c');await startedPromise;
    await bind('/demo/books/d','尚无翻译表');release();await sleep(200);assert.equal(await option(settings).count(),0);
    await bind('/demo/books/c','已有翻译表');await chooseNav(settings,'transm');await checkRows(true);
+   failAdopt=true;await workspace.getByRole('checkbox',{name:'采用 gpt',exact:true}).check();
+   await chooseNav(workspace,'settings');await waitStatus('旧目录采用尚未确认保存');
+   const probeCount=probes.length;
+   await adopt('/demo/books/d');await waitStatus('旧目录采用尚未确认保存');
+   assert.equal(probes.length,probeCount,'failed old-directory save blocks new-directory probe');
+   assert.equal(await option(settings).count(),0);
+   failAdopt=false;await page.locator('#global-save').click();await waitStatus('尚无翻译表');
+   assert.equal(probes.at(-1),'/demo/books/d');
+   assert.equal(saved.get('/demo/books/c').rows.find(x=>x.AI_ID==='gpt').adopted_corrected,1);
+   assert(!requests.some(x=>x.operation==='adopt'&&x.workspace==='/demo/books/d'));
+   await bind('/demo/books/c','已有翻译表');await chooseNav(settings,'transm');await waitStatus('✓ 翻译表 · 4 条');
+   assert.equal(await workspace.getByRole('checkbox',{name:'采用 gpt',exact:true}).isChecked(),true);
+   await workspace.getByRole('checkbox',{name:'采用 gpt',exact:true}).uncheck();
+   await page.locator('#global-save').click();await waitStatus('已保存');
    await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
    denied=true;await bind('/demo/books/d','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
    assert.equal(requests.filter(x=>x.operation==='import').length,3);assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);

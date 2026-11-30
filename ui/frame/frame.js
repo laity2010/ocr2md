@@ -4,7 +4,7 @@ import '../obsidian-everforest.css';
 import './frame.css';
 import {createFrameWorkspace} from './layout.js';
 import {wireSQLGroup,createTransmActions} from '../translation/sql-actions.js';
-import {requestTransm,loadTransm} from '../translation/transm-client.js';
+import {requestTransm,loadTransm,saveTransmAdoptions} from '../translation/transm-client.js';
 import {startFrameAutoUpdate} from './refresh.js';
 import {createFrameSettingsIO} from './settings-io.js';
 import {frameDirectoryPort} from './directory-port.js';
@@ -31,10 +31,13 @@ enhanceNavigationSelect(frameFileSelect,{search:true,kind:'files'});
 let settings=null,loadingSettings=null,currentModule='frame';
 // Only one I/O probe may publish status; switching Settings cancels older
 // announcements without touching the shared status or Save component.
-let probeGeneration=0,selectedPath='',verifiedPath='',table=null,tableRequest=null;
+let probeGeneration=0,selectedPath='',verifiedPath='',table=null,tablePath='',tableRequest=null;
 let startup=true;
 const transmActions=createTransmActions(requestTransm,topStatus,ctx=>void refreshTransm(ctx.path,ctx.taskId,{announce:false}));
-function openTransmActions(){if(verifiedPath)transmActions.open({path:verifiedPath,taskId:tableRequest?null:table?.taskId??null});}
+function openTransmActions(){
+  if(frame.hasPending()){topStatus('● 请先保存校正采用，再导入答卷','warning');return;}
+  if(verifiedPath)transmActions.open({path:verifiedPath,taskId:tableRequest?null:table?.taskId??null});
+}
 function wireTransm(select){wireSQLGroup(select,()=>{},{transm:openTransmActions});}
 wireTransm(frameFileSelect);
 function syncNavigation(){
@@ -51,21 +54,26 @@ function syncNavigation(){
     select.ocrNavigationSelect?.refresh();
   }
 }
-function clearTable(){tableRequest?.abort();tableRequest=null;table=null;transmActions.close();frame.setTransmRows(null);}
+function clearTable(){tableRequest?.abort();tableRequest=null;table=null;tablePath='';transmActions.close();frame.setTransmRows(null);}
 function enterTransm(){
   if(table?.state!=='ready')return;
-  currentModule='transm';$('settings-workspace').hidden=true;$('workspace').hidden=false;frame.setTransmRows(table.rows,table.comparison);
+  currentModule='transm';$('settings-workspace').hidden=true;$('workspace').hidden=false;const path=verifiedPath,taskId=table.taskId;
+  frame.setTransmRows(table.rows,table.comparison,{key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,
+    save:(revision,changes)=>saveTransmAdoptions(path,taskId,revision,changes),report:topStatus});
   topStatus('✓ 翻译表 · '+table.rows.length+' 条 · 当前 '+table.rows.filter(r=>!r.stale).length+' · 旧指纹 '+table.rows.filter(r=>r.stale).length,'ok');
   syncNavigation();frame.activate();
 }
 async function refreshTransm(path,taskId=null,{open=false,announce=true}={}){
   if(!path||path!==verifiedPath||path!==selectedPath)return;
   tableRequest?.abort();const controller=new AbortController();tableRequest=controller;
+  frame.setLocked(true);
   const current=()=>tableRequest===controller&&path===verifiedPath&&path===selectedPath;
   try{
+    if(frame.hasPending()&&!await frame.flush())return;
+    if(!current())return;
     const loaded=await loadTransm(path,taskId,{signal:controller.signal});
     if(!current())return;
-    table=loaded;syncNavigation();
+    table=loaded;tablePath=path;syncNavigation();
     if(table.state==='ready'){
       if(open||currentModule==='transm')enterTransm();
       else if(announce)topStatus('✓ 已有翻译表 · '+table.rows.length+' 条 · 可直接加载','ok');
@@ -76,15 +84,23 @@ async function refreshTransm(path,taskId=null,{open=false,announce=true}={}){
     }
   }catch(error){
     if(!current())return;
-    table=null;frame.setTransmRows(null);
+    table=null;tablePath='';frame.setTransmRows(null);
     if(currentModule==='transm'){currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
     syncNavigation();topStatus('翻译表加载失败：'+error.message+' · 请核验待译工作台前置任务','error');
-  }finally{if(tableRequest===controller)tableRequest=null;}
+  }finally{if(tableRequest===controller){tableRequest=null;frame.setLocked(false);}}
 }
 async function verifyWorkspaceIO(selected,{afterSave=false,uncommitted=false,autoOpen=false}={}){
-  const generation=++probeGeneration;selectedPath=selected;verifiedPath='';clearTable();syncNavigation();
+  const generation=++probeGeneration;
+  selectedPath=selected;verifiedPath='';tableRequest?.abort();tableRequest=null;transmActions.close();syncNavigation();
+  frame.setLocked(true);
+  if(frame.hasPending()&&!await frame.flush()){
+    if(generation===probeGeneration){frame.setLocked(false);topStatus('● 旧目录采用尚未确认保存，暂不切换 · 点击全局保存重试','error');}
+    return;
+  }
+  if(generation!==probeGeneration)return;
+  if(selected!==tablePath||!selected)clearTable();
   if(!selected){
-    topStatus(afterSave?'✓ 全局设置已保存 · 尚未绑定工作目录':'尚未绑定工作区资料目录','warning');return;
+    frame.setLocked(false);topStatus(afterSave?'✓ 全局设置已保存 · 尚未绑定工作目录':'尚未绑定工作区资料目录','warning');return;
   }
   topStatus((afterSave?'✓ 全局设置已保存 · ':'')+'正在验证工作区文件读写…');
   try{
@@ -94,7 +110,7 @@ async function verifyWorkspaceIO(selected,{afterSave=false,uncommitted=false,aut
     await refreshTransm(selected,null,{open:autoOpen});
   }catch(error){
     if(generation!==probeGeneration)return;
-    verifiedPath='';clearTable();syncNavigation();
+    verifiedPath='';clearTable();syncNavigation();frame.setLocked(false);
     topStatus((afterSave?'全局设置已保存，但':'')+'工作区文件读写验证失败：'+error.message,'error');
   }
 }
@@ -194,7 +210,7 @@ function mountSettingsNavigation(){
 }
 async function showModule(name){
   if(name==='transm'){
-    if(table?.state==='ready')return refreshTransm(verifiedPath,table.taskId,{open:true});
+    if(verifiedPath&&tablePath===verifiedPath&&table?.state==='ready')return refreshTransm(verifiedPath,table.taskId,{open:true});
     return;
   }
   currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;$('global-save').disabled=false;
@@ -210,6 +226,13 @@ async function showModule(name){
   }catch(error){topStatus('全局设置加载失败：'+error.message,'error');}
 }
 $('global-save').addEventListener('click',async()=>{
+  if(frame.hasPending()){
+    if(!await frame.flush())return;
+    if(currentModule!=='settings')return;
+    if(!verifiedPath&&!settings?.hasUnsaved()){void verifyWorkspaceIO(settings.get('workspace.dataDirectory'));return;}
+    if(!settings?.hasUnsaved())return;
+  }
+  if(currentModule==='transm'){topStatus('✓ 校正采用与已保存标记一致','ok');return;}
   if(!settings){topStatus('当前无文档可保存；请打开 settings.json 修改设置');return;}
   if(!settings.hasUnsaved()){topStatus('当前没有待保存的全局设置');return;}
   try{const saved=await settings.save();
@@ -219,7 +242,13 @@ $('global-save').addEventListener('click',async()=>{
 });
 // Navigation lives inside each AG pane; the brand is a normal /labs/ link.
 // No engineering dialog or dirty-state confirmation intercepts navigation.
-startFrameAutoUpdate({version:build,report:topStatus});
+window.addEventListener('beforeunload',event=>{
+  if(frame.hasPending()){event.preventDefault();event.returnValue='';}
+});
+startFrameAutoUpdate({version:build,report:topStatus,reload:()=>{
+  frame.setLocked(true);
+  void frame.flush().then(ok=>{if(ok&&!frame.hasPending())location.reload();else frame.setLocked(false);});
+}});
 showModule('settings');
-// Reuse Main Settings / CM6 with frame-local IO. No beforeunload/dirty gate,
-// SQL, media or source-document writer. No implicit per-slider save.
+// The source document stays read-only. Only adopted_corrected marks are
+// saved by the calibration session; Settings retains its own existing history.
