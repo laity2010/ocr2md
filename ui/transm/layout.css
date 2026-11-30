@@ -37,3 +37,7 @@
 #workspace .transm-correction-legend{display:flex;align-items:center;flex:1 1 0;flex-wrap:wrap;gap:2px 7px;min-width:0;justify-content:center;font:calc(11px * var(--ocr-frame-scale)) "OCR2MD Sarasa",monospace;color:#d3c6aa}
 #workspace .transm-legend-item{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 #workspace .transm-legend-item>span{display:inline-flex;justify-content:center;min-width:12px}
+
+/* Use the common Markdown reading skin; local focus and font-size only. */
+#workspace .transm-md-pane .ocr-markdown{font-size:var(--ocr-frame-font-size);min-height:100%}
+#workspace .transm-md-pane .transm-preview-active{background:rgba(233,172,101,.16)}

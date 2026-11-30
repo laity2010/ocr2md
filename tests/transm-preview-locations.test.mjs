@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createComparison} from '../ui/translation/comparison.js';
+import {createAdoptionSession} from '../ui/translation/adoption-session.js';
+import {previewLocations} from '../ui/transm/preview-locations.js';
+test('filtered corrected projection owns preview physical coordinates and trailing empty lines are not targets',()=>{
+ const row=(source_line,raw,translatable=true)=>({source_line,sentence_index:0,raw,translatable,protected:[]});
+ const a=(source_line,AI_ID,corrected)=>({source_line,sentence_index:0,AI_ID,corrected});
+ const comparison=createComparison([row(1,'# Intro\n\n',false),row(2,'Bad.\n\n'),row(3,'Other.\n\n',false),row(4,'Typo.\n')],[a(2,'a','Fixed.\n\n'),a(2,'b','Fine.\n\n'),a(4,'a','Correct.\n'),a(4,'b','Typo.\n')]);
+ const session=createAdoptionSession(comparison);session.adopt(2,'a',true);
+ const filtered=session.project(false),fm=previewLocations(filtered);
+ assert.equal(filtered.text,'Fixed.\n\nTypo.\n');
+ assert.deepEqual(fm.range(filtered.lines[0]),{start:1,end:3});
+ assert.deepEqual(fm.range(filtered.lines[1]),{start:3,end:4});
+ assert.equal(fm.locate(1,2).id,2);assert.equal(fm.locate(3,4).id,4);
+ assert.equal(fm.locate(4,5),null);assert.equal(fm.locate(0,1),null);assert.equal(fm.locate(1,99),null);
+ const full=session.project(true),m=previewLocations(full);
+ assert.equal(m.locate(1,2).id,1);assert.equal(m.locate(7,8).id,4);
+ assert.equal(previewLocations(null).locate(1,2),null);
+});

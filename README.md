@@ -57,3 +57,7 @@ adoptions 是当前快照的内存 Map，键 source_line:sentence_index，值 AI
 ## WP07E3B · 最终原句源码及内存采用
 
 createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策及 MDLine 输出位置映射；源码窗改为显示最终原句，默认仍仅显示原始校正分歧 MDLine，「全部」显示完整最终原文，原始物理行号及争议集合不随采用改变。当前 MDLine 的 AI 工具栏「采用」按该 AI 可用的非共识句逐句登记；自动共识不受覆盖；缺答/结构不合规沿用原句。切换 AI 清除该 MDLine 原人工方案，不混搭不同 AI；取消恢复默认规则，其他 MDLine 不变。无可用非共识句时禁用；切换焦点恢复当前行控件状态。createAdoptionSession 仅在同一核验快照内持有内存句键 Map；新的加载快照（刷新、导入、换目录等）清除选择，未写 SQL、localStorage 或上游。单行采用只替换 CM6 当前 MDLine 范围，不重建编辑器、布局或改变原比较颜色。MD 预览、持久化及 Undo/Redo 留待后续航点。直接测试 transm-adoption-session.test.mjs，双浏览器导入回归覆盖采用/切换/取消、全部/争议、焦点及无写入。
+
+## WP07E3CR · 最终原句 MD 预览
+
+从已验收 f324d7a3 独立实现，失败 WP07E3C（86c82ea4）仅作负面证据。固定 Dockview 四组：左 AI，右源码 / MD 预览 / AG 上下排列，保留左右 60/40，右默认 40/30/30，可拖分隔线。预览资源完整实现 layout / dispose，空工作台及 Settings 隐藏状态同样可调用。复用已有 renderMarkdown、Obsidian 样式、Frame 字号，直接接收源码窗的同一 projectFinal 投影；不另建文本权威、不恢复 PDF、不改 SQLite 或仲裁。采用、取消和全部筛选时重新渲染变化后的 Markdown，相同文本不重复渲染。previewLocations 使用投影物理行映射到 MDLine；源码与 AG 焦点高亮最小相交块，点击渲染块定位首个 MDLine，链接及原生控件除外。按块定位，不等同逐字符或连续滚动联动；过滤视图原样解析，不引入隐藏上下文。先验空 Frame 双浏览器，再验实际加载与采用、筛选和预览双向定位。

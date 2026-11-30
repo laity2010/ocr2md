@@ -23,7 +23,7 @@ try{
    let denied=false,failImport=true,hold=null;
    const task=path=>createHash('sha256').update(path).digest('hex');
    const base=path=>({source_line:2,sentence_index:0,AI_ID:'gpt',corrected:'Heading abc.\n',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
-   const source_rows=[{source_line:1,sentence_index:0,raw:'Intro\n',translatable:false,protected:[]},{source_line:2,sentence_index:0,raw:'Heding! abc?\n',translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
+   const source_rows=[{source_line:1,sentence_index:0,raw:'# Intro\n',translatable:false,protected:[]},{source_line:2,sentence_index:0,raw:'Heding! abc?\n',translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
    const saved=new Map();
    const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse',corrected:'Heading abc?\n'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
    saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse',corrected:'Heading abc?\n'},{...base('/demo/books/c'),AI_ID:'gemini',corrected:'Heading ab?\n'}]});
@@ -89,9 +89,13 @@ try{
      assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Heding! abc?','']);
      const gutter=()=>workspace.locator('#editor .cm-lineNumbers .cm-gutterElement').evaluateAll(nodes=>nodes.filter(n=>n.style.visibility!=='hidden').map(n=>n.textContent).filter(Boolean));
      assert.deepEqual(await gutter(),['2']);
-     assert.equal(await workspace.locator('.dv-content-container').count(),3);
+     assert.equal(await workspace.locator('.dv-content-container').count(),4);
      assert.deepEqual(await workspace.locator('[data-ai-pane]').evaluateAll(nodes=>nodes.map(n=>n.dataset.aiPane).sort()),ids);
-     assert.equal(await workspace.locator('.ocr-detached-pdf-pane,.ocr-preview-pane').count(),0);
+     assert.equal(await workspace.locator('.ocr-detached-pdf-pane,.ocr-preview-pdf-host').count(),0);
+     const preview=workspace.locator('#transm-md-preview');
+     assert.equal(await preview.count(),1);
+     assert.equal(await preview.locator('p').textContent(),'Heding! abc?');
+     assert.equal(await preview.locator('.transm-preview-active').count(),1);
      const legend=workspace.locator('.transm-correction-legend');
      assert.equal(await legend.count(),1);
      assert.equal(await legend.evaluate(el=>el.closest('[data-ai-pane]').dataset.aiPane),ids[0]);
@@ -101,10 +105,12 @@ try{
 
      const layout=await workspace.evaluate(el=>{
        const rect=s=>el.querySelector(s).getBoundingClientRect().toJSON();
-       return {source:rect('#editor'),grid:rect('.ocr-outline-pane'),ai:[...el.querySelectorAll('[data-ai-pane]')].map(n=>n.getBoundingClientRect().toJSON()),width:el.clientWidth,height:el.clientHeight};
+       return {source:rect('#editor'),preview:rect('.transm-md-pane'),grid:rect('.ocr-outline-pane'),ai:[...el.querySelectorAll('[data-ai-pane]')].map(n=>n.getBoundingClientRect().toJSON()),width:el.clientWidth,height:el.clientHeight};
      });
      assert(Math.abs(layout.source.x-layout.grid.x)<6,JSON.stringify(layout));
-     assert(layout.grid.y>=layout.source.bottom-4,JSON.stringify(layout));
+     assert(Math.abs(layout.source.x-layout.preview.x)<6,JSON.stringify(layout));
+     assert(layout.preview.y>=layout.source.bottom-4&&layout.grid.y>=layout.preview.bottom-4,JSON.stringify(layout));
+     assert(layout.preview.height>60,JSON.stringify(layout));
      assert(layout.ai.every(r=>r.right<=layout.source.x+3),JSON.stringify(layout));
      assert(Math.abs(layout.source.width/layout.width-.4)<.075,JSON.stringify(layout));
      assert(Math.max(...layout.ai.map(r=>r.height))-Math.min(...layout.ai.map(r=>r.height))<20,JSON.stringify(layout));
@@ -130,23 +136,34 @@ try{
      const sourceText=()=>workspace.locator('#editor .cm-line').allTextContents();
      await choose('gpt').check();
      assert.deepEqual(await sourceText(),['Heading abc.','']);assert.deepEqual(await gutter(),['2']);
+     assert.equal(await preview.locator('p').textContent(),'Heading abc.');
      assert.equal(await choose('muse').isChecked(),false);
      await choose('muse').check();
      assert.deepEqual(await sourceText(),['Heading abc?','']);assert.equal(await choose('gpt').isChecked(),false);
+     assert.equal(await preview.locator('p').textContent(),'Heading abc?');
      await all.check();
-     assert.deepEqual(await sourceText(),['Intro','Heading abc?','Second line.','']);
+     assert.deepEqual(await sourceText(),['# Intro','Heading abc?','Second line.','']);
+     assert.equal(await preview.locator('h1').textContent(),'Intro');
+     assert.equal((await preview.locator('p').innerText()).replace(/\s+/g,' ').trim(),'Heading abc? Second line.');
      await workspace.locator('#editor .cm-line').nth(2).click();
      await page.waitForFunction(()=>document.querySelector('[aria-label="采用 gpt"]').disabled);
      assert.equal(await choose('muse').isChecked(),false);
      await cells.filter({hasText:'muse'}).click();
      await page.waitForFunction(()=>document.querySelector('[aria-label="采用 muse"]').checked);
      await choose('muse').uncheck();
-     assert.deepEqual(await sourceText(),['Intro','Heding! abc?','Second line.','']);
+     assert.deepEqual(await sourceText(),['# Intro','Heding! abc?','Second line.','']);
+     assert.equal((await preview.locator('p').innerText()).replace(/\s+/g,' ').trim(),'Heding! abc? Second line.');
+     await preview.locator('h1').click();
+     await page.waitForFunction(()=>document.querySelector('[aria-label="采用 gpt"]').disabled);
+     assert.equal(await workspace.locator('#editor .ocr-sb-active-line').first().textContent(),'# Intro');
+     assert.equal(await preview.locator('h1.transm-preview-active').count(),1);
      await all.uncheck();
      assert.deepEqual(await sourceText(),['Heding! abc?','']);assert.equal(requests.length,before);
+     assert.equal(await preview.locator('p').textContent(),'Heding! abc?');
+     assert.equal(await preview.locator('h1').count(),0);
      await all.check();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===4);
-     assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Intro','Heding! abc?','Second line.','']);
+     assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['# Intro','Heding! abc?','Second line.','']);
      assert.deepEqual(await gutter(),['1','2','3','4']);
      await workspace.locator('#editor .cm-line').nth(2).click();
      await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-content')].every(el=>el.textContent.includes('缺失句')));
@@ -157,7 +174,7 @@ try{
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===2);
      assert.deepEqual(await gutter(),['2']);assert.equal(requests.length,before);
    }
-   await settings.locator('.ag-row').first().waitFor();assert.equal(await settings.locator('.ag-row').count(),4);
+   await settings.locator('.ag-row').first().waitFor().catch(e=>{console.error('STARTUP',errors);throw e;});assert.equal(await settings.locator('.ag-row').count(),4);
    assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);assert.equal(loads.length,0);
    await bind('/demo/books/a','翻译表加载失败');await openTransm(settings);await info('请先初始化');assert(await button('增量导入').isDisabled());await button('取消').click();assert.equal(requests.length,0);
    await bind('/demo/books/b','尚无翻译表');await openTransm(settings);await info('预检完成');
