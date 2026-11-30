@@ -1,7 +1,7 @@
 /** Minimal first-class Frame API: Dockview shell, no CMD/SQL/Media reads or writes. */
 import {createDockview,themeAbyss} from 'dockview';
 import {mountReadOnly,mountComparisons,reviewCheck} from '../transm/panes.js';
-import {createAdoptionSession} from '../translation/adoption-session.js';
+import {createAdoptionSession,adoptionChanges} from '../translation/adoption-session.js';
 import {mountMarkdownPane} from '../transm/markdown-pane.js';
 import 'dockview/dist/styles/dockview.css';
 import '../workspace.css';
@@ -65,7 +65,7 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   function render(previous,local=false){
     const old=visible;visible=session?.project(all)??null;
     const before=local?old?.byLine.get(previous):null,after=local?visible?.byLine.get(previous):null;
-    if(before&&after)resources.source?.replaceText(before.from,before.to,visible.text.slice(after.from,after.to));
+    if(before&&after)resources.source?.applyChanges(adoptionChanges(before,after));
     else resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
     resources.preview?.setProjection(visible);
     resources.all.checked=all;resources.all.disabled=!comparison;

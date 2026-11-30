@@ -1,3 +1,4 @@
+import {correctionChanges} from './correction-diff.js';
 // One ephemeral review session per verified comparison snapshot.
 // The toolbar acts on the focused MDLine; decisions are stored by sentence.
 export function createAdoptionSession(comparison){
@@ -25,4 +26,17 @@ export function createAdoptionSession(comparison){
   return true;
  }
  return Object.freeze({state,adopt,project:all=>comparison.projectFinal(all,choices),finalOutput:()=>comparison.finalOutput(choices)});
+}
+
+// The old and new projections share immutable sentence identities.
+// One atomic CM6 transaction in OLD projected UTF-16 coordinates.
+export function adoptionChanges(before,after){
+ if(before.id!==after.id||before.sentences.length!==after.sentences.length)
+  throw Error('采用投影句身份不一致');
+ return before.sentences.flatMap((sentence,i)=>{
+  const next=after.sentences[i];
+  if(sentence.source_line!==next.source_line||sentence.sentence_index!==next.sentence_index)
+   throw Error('采用投影句身份不一致');
+  return correctionChanges(sentence.text,next.text,sentence.from);
+ });
 }

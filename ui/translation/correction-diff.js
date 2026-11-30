@@ -51,6 +51,20 @@ export function correctionDiff(raw,corrected){
  return displayMarks(editEvents(raw,corrected));
 }
 
+// Reuse the Unicode-aware bounded edit engine for CodeMirror changes.
+// Offsets refer to the BEFORE document; unchanged islands are never replaced.
+export function correctionChanges(raw,corrected,offset=0){
+ const changes=[];
+ for(const event of editEvents(raw,corrected)){
+  const from=offset+event.source;
+  let change=changes.at(-1);
+  if(!change||change.to!==from){change={from,to:from,insert:''};changes.push(change);}
+  if(event.kind==='removed')change.to+=event.text.length;
+  else change.insert+=event.text;
+ }
+ return changes;
+}
+
 // Same original sentence, same source UTF-16 offset, same character.
 // Insertions additionally match their ordinal at that source boundary.
 // A missing current answer cannot vote; a lone answer is not consensus.

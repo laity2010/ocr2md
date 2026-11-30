@@ -47,7 +47,7 @@ export function mountReadOnly(host,onSelection){
    const changed=editor.state.doc.toString()!==text;
    if(changed||effects.length)dispatch({...(changed?{changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}}:{}),effects});
   },
-   replaceText(from,to,text){dispatch({changes:{from,to,insert:text}});},
+   applyChanges(changes){if(changes.length)dispatch({changes});},
    select(line,scroll=false){const effects=[focus.of(line??null)];if(scroll&&line)effects.push(EditorView.scrollIntoView(line.from,{y:'center'}));dispatch({...(scroll&&line?{selection:{anchor:line.from}}:{}),effects});},
    layout(){editor.requestMeasure();},dispose(){disposed=true;editor.destroy();}};
 }
@@ -93,7 +93,7 @@ export function mountComparisons(host,onAdopt){
   }
  }
  sync([]);
- return {sync,show(comparison,line,session){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};pane.editor.setText(display.text,{marks:display.marks});
+ return {sync,show(comparison,line,session){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};if(pane.display!==display){pane.editor.setText(display.text,{marks:display.marks});pane.display=display;}
    const state=id&&line&&session?session.state(line.id,id):{enabled:false,checked:false,indeterminate:false};
    pane.input.disabled=!state.enabled;pane.input.checked=state.checked;pane.input.indeterminate=state.indeterminate;
   }},

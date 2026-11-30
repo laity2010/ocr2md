@@ -135,11 +135,18 @@ try{
      const before=requests.length;
      const choose=id=>workspace.getByRole('checkbox',{name:'采用 '+id,exact:true});
      const sourceText=()=>workspace.locator('#editor .cm-line').allTextContents();
+     // Position the caret inside the unchanged word. Whole-MDLine replacement
+     // used to collapse this caret to the start of the paragraph.
+     const caret=()=>workspace.locator('#editor .cm-content').evaluate(el=>el.cmTile.root.view.state.selection.main.head);
+     await workspace.locator('#editor .cm-content').evaluate(el=>el.cmTile.root.view.dispatch({selection:{anchor:10}}));
+     assert.equal(await caret(),10);
      await choose('gpt').check();
+     assert.equal(await caret(),10);
      assert.deepEqual(await sourceText(),['Heading abc.','']);assert.deepEqual(await gutter(),['2']);
      assert.equal(await preview.locator('p').textContent(),'Heading abc.');
      assert.equal(await choose('muse').isChecked(),false);
      await choose('muse').check();
+     assert.equal(await caret(),10);
      assert.deepEqual(await sourceText(),['Heading abc?','']);assert.equal(await choose('gpt').isChecked(),false);
      assert.equal(await preview.locator('p').textContent(),'Heading abc?');
      await all.check();
