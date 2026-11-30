@@ -11,3 +11,21 @@ export async function requestTransm(operation,{path,taskId},mode,signal,plan,{fe
   if(value?.schema!=='ocr2md-transm/v1'||value.state!==(operation==='import'?'imported':'preview')||value.task_id!==taskId||value.mode!==mode||!digest(value.plan_sha256)||operation==='import'&&value.plan_sha256!==plan||!Array.isArray(value.files)||!counts.every(k=>Number.isSafeInteger(value[k])&&value[k]>=0))throw Error('校译导入回执不匹配当前任务');
   return value;
 }
+
+/** Read the existing result table; do not initialize or rescan answer files. */
+export async function loadTransm(path,taskId,{fetcher=fetch,signal}={}){
+  const response=await fetcher('/labs/lab-translation/api/transm/load?'+new URLSearchParams({workspace:path}),{method:'GET',cache:'no-store',credentials:'same-origin',signal});
+  const value=await response.json().catch(()=>null);
+  if(!response.ok)throw Error(value?.error||'HTTP '+response.status);
+  if(signal?.aborted)throw Error('翻译表加载已取消');
+  if(value?.schema!=='ocr2md-transm/v1'||!['ready','missing'].includes(value.state)||value.task_id!==taskId||!Array.isArray(value.rows)||!Array.isArray(value.stale_rows)||value.state==='missing'&&(value.rows.length||value.stale_rows.length))throw Error('翻译表来源或状态无效');
+  const fields=['fingerprint','AI_ID','target_language','corrected','translated','task_id','result_sha256'];
+  const seen=new Set();
+  function row(r,stale){
+    if(!Number.isSafeInteger(r?.source_line)||r.source_line<1||!Number.isSafeInteger(r.sentence_index)||r.sentence_index<0||!fields.every(k=>typeof r[k]==='string')||!['fingerprint','task_id','result_sha256'].every(k=>/^[0-9a-f]{64}$/.test(r[k])))throw Error('翻译表行无效');
+    const key=JSON.stringify([r.source_line,r.sentence_index,r.fingerprint,r.AI_ID,r.target_language]);
+    if(seen.has(key))throw Error('翻译表行身份重复');seen.add(key);
+    return Object.freeze({...r,stale});
+  }
+  return Object.freeze({state:value.state,rows:Object.freeze([...value.rows.map(r=>row(r,false)),...value.stale_rows.map(r=>row(r,true))])});
+}

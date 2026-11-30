@@ -43,6 +43,13 @@ try{
    const old=await sampleSnapshot(),fresh=await sampleSnapshot(' refreshed'),withFormula=await sampleSnapshot(' prepared',true,true),longSnapshot=await sampleSnapshot(' scroll',true,true,72);
    const prepared=preparedFixture(withFormula),oldPrepared=preparedFixture(old),freshPrepared=preparedFixture(fresh),longPrepared=preparedFixture(longSnapshot);
    persisted.set('/demo/books/d',longPrepared);
+   const transmSaved=new Map(),transmLoads=[];
+   await page.route('**/labs/lab-translation/api/transm/load?*',async r=>{
+     assert.equal(r.request().method(),'GET');const path=new URL(r.request().url()).searchParams.get('workspace');transmLoads.push(path);
+     const task_id=JSON.parse((await createTranslationJSON(persisted.get(path))).text).task_id;
+     const saved=transmSaved.get(path);
+     return r.fulfill({json:{schema:'ocr2md-transm/v1',state:saved?'ready':'missing',task_id,rows:saved?.rows??[],stale_rows:saved?.stale_rows??[]}});
+   });
    page.on('pageerror',e=>errors.push(e.message));
    let fileReads=0;
    const driveInput='https://drive.google.com/file/d/testInput/view?usp=drivesdk',driveParent='https://drive.google.com/drive/folders/testParent';
@@ -168,6 +175,7 @@ try{
      const requests=[];let failImport=true,complete=false,hold=null;
      await page.route('**/labs/lab-translation/api/transm/**',async r=>{
        const operation=new URL(r.request().url()).pathname.split('/').at(-1);
+       if(operation==='load')return r.fallback();
        assert.equal(r.request().method(),'POST');
        const p=r.request().postDataJSON();requests.push({operation,...p});
        const task_id=JSON.parse((await createTranslationJSON(persisted.get(p.workspace))).text).task_id;
@@ -180,6 +188,9 @@ try{
          assert.deepEqual(p,{workspace:p.workspace,mode:p.mode,plan_sha256});
          if(failImport){failImport=false;return r.fulfill({status:409,json:{error:'导入预检已变化'}});}
          complete=true;
+         const source=persisted.get(p.workspace).rows.find(r=>r.translatable);
+         const base={source_line:source.source_line,sentence_index:source.sentence_index,corrected:source.text,translated:source.text,AI_ID:'gpt',fingerprint:'d'.repeat(64),target_language:'zh-CN',task_id,result_sha256:'e'.repeat(64)};
+         transmSaved.set(p.workspace,{rows:[base,{...base,AI_ID:'muse'}],stale_rows:[{...base,fingerprint:'f'.repeat(64)}]});
        }else{
          assert.deepEqual(p,{workspace:p.workspace,mode:p.mode});
          if(hold){const pending=hold;hold=null;pending.started();await pending.promise;try{await r.fulfill({json:report});}catch{}return;}
@@ -216,15 +227,48 @@ try{
      await button('重新扫描').click();await info('预检完成');await button('全量初始化').click();await info('导入完成');
      await waitStatus('transm 导入完成');await button('关闭').click();
      assert.equal(await nav(workspace).inputValue(),'translation');
+     const transmOption=scope=>nav(scope).locator('optgroup[label="transm"] option[value="transm"]');
+     await transmOption(workspace).waitFor({state:'attached'});
+     const beforeRead=transmLoads.length;
+     await chooseNav(workspace,'transm');await waitStatus('翻译表 · 3 条');
+     assert.equal(await nav(workspace).inputValue(),'transm');assert(transmLoads.length>beforeRead);
+     assert.equal(await workspace.locator('.ocr-ag-module-select').inputValue(),'transm');
+     const rowIDs=()=>grid.locator('.ag-row[row-id]').evaluateAll(nodes=>[...new Set(nodes.map(n=>n.getAttribute('row-id')))]);
+     await page.waitForFunction(()=>new Set([...document.querySelectorAll('#workspace .ag-row[row-id]')].map(n=>n.getAttribute('row-id'))).size===3);
+     assert.equal((await rowIDs()).length,3);
+     // AG virtualises horizontally; wait for the actual column, as in the existing Type filter test.
+     const aiCells=grid.locator('.ag-cell[col-id="AI_ID"]');
+     await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=72);
+     await aiCells.first().waitFor({state:'visible'});
+     await page.waitForFunction(()=>document.querySelectorAll('#workspace .ag-cell[col-id="AI_ID"]').length===3);
+     assert.deepEqual((await aiCells.allTextContents()).sort(),['gpt','gpt','muse']);
+     assert.equal(await workspace.locator('#editor .cm-line').first().textContent(),'# Heading');
+     await aiCells.filter({hasText:'muse'}).click();
+     await page.waitForFunction(()=>document.querySelector('#workspace .ag-row-selected [col-id="AI_ID"]')?.textContent==='muse');
+     await chooseNav(workspace,'translation');await waitStatus('译句表 ·');
+     assert.equal(await workspace.locator('.ocr-ag-module-select').inputValue(),'original');
+     await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=0);
+     await grid.locator('.ag-header-cell[col-id="raw"]').waitFor();
+     await chooseNav(workspace,'settings');await waitStatus('已有译句表');
+     await page.locator('#global-save').click();await waitStatus('已有译句表');
+     await page.reload({waitUntil:'domcontentloaded'});await workspace.waitFor({state:'visible'});
+     await transmOption(workspace).waitFor({state:'attached'});
+     await chooseNav(workspace,'transm');await waitStatus('翻译表 · 3 条');
+     // Status updates synchronously; AG removes animated old rows asynchronously.
+     await page.waitForFunction(()=>new Set([...document.querySelectorAll('#workspace .ag-row[row-id]')].map(n=>n.getAttribute('row-id'))).size===3);
+     assert.equal((await rowIDs()).length,3);
+     await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=72);
+     await page.waitForFunction(()=>document.querySelectorAll('#workspace .ag-cell[col-id="AI_ID"]').length===3);
+     assert.deepEqual((await aiCells.allTextContents()).sort(),['gpt','gpt','muse']);
      await chooseNav(workspace,'settings');await waitStatus('已有译句表');
      let release,started;const promise=new Promise(r=>release=r);const startedPromise=new Promise(r=>started=r);hold={promise,started};
      await openTransm(settings);await startedPromise;await cancel();
-     await bind('/demo/books/d','已有译句表');await openTransm(settings);await info('预检完成');
+     await bind('/demo/books/d','已有译句表');assert.equal(await transmOption(settings).count(),0);await openTransm(settings);await info('预检完成');
      assert.match(await modal.textContent(),/books\/d\/trans\//);assert.equal(requests.at(-1).workspace,'/demo/books/d');release();
      assert.equal(await button('增量导入').isDisabled(),true);await cancel();
      denied=true;await bind('/demo/books/c','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
      assert.equal(requests.filter(r=>r.operation==='import').length,2);assert.equal(fileReads,0);assert.deepEqual(errors,[]);
-     console.log('TRANSLATION_TRANSM_BROWSER_PASS',name,'shared SQL group/dialog, preview, confirmation, cancel, permission, directory isolation');continue;
+     console.log('TRANSLATION_TRANSM_BROWSER_PASS',name,'shared SQL group/dialog, preview, confirmation, persisted table, AG and reload, cancel, permission, directory isolation');continue;
    }
    if(driveOnly){
      persisted.set('/demo/books/b',prepared);

@@ -34,7 +34,7 @@ GET translation/load?workspace=... 使用 F02 授权、SQLite mode=ro、普通�
 
 ## WP04F6 · 单原句视图与三窗高亮
 
-原句表为 AG 唯一业务视图，完整显示所有句记录（raw 为主列，text、protected、translatable 等原字段仍可核对）。移除 WP04F2–F4 的待译独立视图、第二源码窗、分隔线、句级双窗滚动及过滤正文投影；不保留隐藏编辑器或平行数据状态。原生列值筛选仍只影响 AG 行，不能改变原文和 MD 预览；全部 RAW 及其物理行号和最终保存句界保留。源码、MD 预览使用同一完整阅读模型；AG、源码、MD 预览按原句身份同步定位，包括整句不可译记录。AG 原生选中行与源码焦点、预览焦点统一橙色底 rgba(235,163,82,.18)，保留各窗口原有结构、字体和原生控件。WP04F5 的保护色 #505e55、暗底 #25302c、细下边线及 V2 引用原色不变。Prompt 编辑仍独立。text 与回填清单不删除，留待 WP05 导出；SQL、上游及其他州不变。
+WP04F6 原句表为当时 AG 唯一业务视图（WP06C 新增独立校译结果视图），完整显示所有句记录（raw 为主列，text、protected、translatable 等原字段仍可核对）。移除 WP04F2–F4 的待译独立视图、第二源码窗、分隔线、句级双窗滚动及过滤正文投影；不保留隐藏编辑器或平行数据状态。原生列值筛选仍只影响 AG 行，不能改变原文和 MD 预览；全部 RAW 及其物理行号和最终保存句界保留。源码、MD 预览使用同一完整阅读模型；AG、源码、MD 预览按原句身份同步定位，包括整句不可译记录。AG 原生选中行与源码焦点、预览焦点统一橙色底 rgba(235,163,82,.18)，保留各窗口原有结构、字体和原生控件。WP04F5 的保护色 #505e55、暗底 #25302c、细下边线及 V2 引用原色不变。Prompt 编辑仍独立。text 与回填清单不删除，留待 WP05 导出；SQL、上游及其他州不变。
 
 现行接口：createReadingDocument(table) 只生成全文坐标；mountReadingSource(host,onLocate) 单只读 CM6；createFrameWorkspace.setTranslationRows / setReadingDocument 负责三窗装载及同句定位。直接测试 tests/translation-reading.test.mjs，真实双浏览器门禁 tests/translation-workspace.browser.test.mjs 覆盖单视图、完整 RAW、最终句界、保护色、同一选中背景、三向定位及原生筛选和 Prompt。已撤除视图的历史实现与验收可追溯 Git，不再列为现行能力。
 
@@ -125,4 +125,9 @@ WP06A 仅数据底座，不新增导航或 AG；WP06B/C/D 分别为导入弹窗�
 
 ## WP06BR · transm 导入接线
 
-在原 SQL 组标题处理函数注册 transm，沿用既有 Tom Select 与原生 dialog 骨架、按钮、全局状态栏；原 SQL 标题及 Alt+Enter 不变，不新增键盘约定。两个现有导航在授权后出现 transm 组，标题打开弹窗，组内仅不可选提示；翻译表子项及 AG View 留 WP06C。当前译句表未验证时禁用导入。默认增量，打开/模式切换/重新扫描调用 WP06A preview，显示逐文件状态、有效句和增量统计；确认仅发送 workspace/mode/plan_sha256。取消不写入；写入失败或不明确提示重新扫描，目录或任务切换废弃旧请求。仅使用现有 API，后端及原句表不变。定向直接测试与 --transm-only 双浏览器专项验收。
+在原 SQL 组标题处理函数注册 transm，沿用既有 Tom Select 与原生 dialog 骨架、按钮、全局状态栏；原 SQL 标题及 Alt+Enter 不变，不新增键盘约定。两个现有导航在授权后出现 transm 组，标题打开弹窗，组内仅不可选提示；翻译表子项及 AG View 见 WP06C。当前译句表未验证时禁用导入。默认增量，打开/模式切换/重新扫描调用 WP06A preview，显示逐文件状态、有效句和增量统计；确认仅发送 workspace/mode/plan_sha256。取消不写入；写入失败或不明确提示重新扫描，目录或任务切换废弃旧请求。仅使用现有 API，后端及原句表不变。定向直接测试与 --transm-only 双浏览器专项验收。
+
+
+## WP06C · 翻译基础表
+
+复用已存在 GET transm/load，译句表就绪后、导入成功后、主动选择表项及刷新时只读发现；仅 state=ready 显示 transm 组的「翻译表」子项，不虚构未建表选项，不扫描或初始化。独立任务身份及取消保护，换目录清空旧结果，加载失败不破坏译句表。复用同一 AG 实例及导航；点击翻译表显示每条持久记录（MDLine、句序、AI_ID、corrected、translated、状态、target_language、fingerprint、task_id、result_sha256），不合并 AI、不写入；旧指纹标识并与当前记录区分，旧行不定位当前原句。按 SQLite 联合主键生成唯一 AG 行身份；当前记录以 MDLine+句序复用原源码/预览定位，反向定位优先保留已选当前 AI 行。原句表列与筛选不变，两视图各自保留筛选模型；不改变阅读正文、Prompt、JSON 或后端。AG 下拉只显示当前视图，导航负责选择。测试：translation-transm-client.test.mjs、--transm-only 双浏览器（HTTP边界夹具），既有跨版本 AG 门禁。

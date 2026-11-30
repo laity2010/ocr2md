@@ -38,32 +38,53 @@ const translatedColumns=[
   {field:'source_document_hash',headerName:'文档哈希',width:165},
   {field:'sentence_sha256',headerName:'分句哈希',width:165},
 ];
+// Actual transm records, not a pivot or a reconstructed translation.
+const transmColumns=[
+  {field:'source_line',headerName:'MDLine',pinned:'left',width:100},
+  {field:'sentence_index',headerName:'句序',width:72},
+  {field:'AI_ID',headerName:'AI_ID',width:105,filter:EnumCheckboxFilter,suppressHeaderMenuButton:true,suppressHeaderFilterButton:false},
+  {field:'corrected',headerName:'corrected',minWidth:260,flex:1,tooltipField:'corrected',cellStyle:{whiteSpace:'pre'}},
+  {field:'translated',headerName:'translated',minWidth:260,flex:1,tooltipField:'translated',cellStyle:{whiteSpace:'pre'}},
+  {field:'stale',headerName:'状态',width:100,valueFormatter:({value})=>value?'旧指纹':'当前'},
+  {field:'target_language',headerName:'target_language',width:145},
+  {field:'fingerprint',headerName:'fingerprint',width:165},
+  {field:'task_id',headerName:'task_id',width:165},
+  {field:'result_sha256',headerName:'result_sha256',width:165},
+];
+const sentenceKey=r=>r.source_line+':'+r.sentence_index;
+const gridKey=r=>r.fingerprint?JSON.stringify([r.source_line,r.sentence_index,r.fingerprint,r.AI_ID,r.target_language]):sentenceKey(r);
 function mountEmptyGrid(host,picker,onLocate){
   const grid=createGrid(host,{theme:agTheme,headerHeight:33,rowHeight:35,
     suppressNoRowsOverlay:true,overlayNoRowsTemplate:' ',
     defaultColDef:{editable:false,resizable:true,sortable:false,suppressMovable:true},
-    getRowId:({data})=>data.source_line+':'+data.sentence_index,
-    columnDefs:emptyColumns,rowData:[],rowSelection:{mode:'singleRow',checkboxes:false,enableClickSelection:true},onRowClicked:({data})=>{if(data)onLocate(data.source_line+':'+data.sentence_index,'ag');}});
-  let active='empty';
-  function showRows(rows){
-    const next=rows===null?'empty':'original';
-    if(active!==next){
-      grid.setFilterModel(null);
-      grid.setGridOption('columnDefs',next==='original'?translatedColumns:emptyColumns);
+    getRowId:({data})=>gridKey(data),
+    columnDefs:emptyColumns,rowData:[],rowSelection:{mode:'singleRow',checkboxes:false,enableClickSelection:true},onRowClicked:({data})=>{if(data&&!data.stale)onLocate(sentenceKey(data),'ag');}});
+  let active='empty';const filters={};
+  function showRows(rows,view='original'){
+    const next=rows===null?'empty':view;
+    const changed=active!==next;
+    if(changed){
+      filters[active]=grid.getFilterModel();grid.setFilterModel(null);
+      grid.setGridOption('columnDefs',next==='transm'?transmColumns:next==='original'?translatedColumns:emptyColumns);
       active=next;
       if(next==='empty'){
         picker.replaceChildren(new Option('空白框架','frame'),new Option('全局设置','settings'));
         picker.value='frame';picker.disabled=true;picker.title='空白框架 AG 模块切换不可用';
       }else{
-        picker.replaceChildren(new Option('原句表','original'));
-        picker.value='original';picker.disabled=false;picker.title='';
+        picker.replaceChildren(new Option(next==='transm'?'翻译表':'原句表',next));
+        picker.value=next;picker.disabled=false;picker.title='';
       }
     }
     grid.setGridOption('rowData',rows??[]);
+    if(changed&&next!=='empty'&&filters[next])grid.setFilterModel(filters[next]);
   }
   return {dispose(){grid.destroy();},layout:()=>{},setTranslationRows:showRows,
     locate(row,{scroll=true}={}){
-      const node=row&&grid.getRowNode(row.key);
+      let node=row&&grid.getRowNode(row.key);
+      if(row&&active==='transm'){
+        node=grid.getSelectedNodes().find(n=>!n.data.stale&&sentenceKey(n.data)===row.key&&n.rowIndex!=null);
+        if(!node)grid.forEachNodeAfterFilterAndSort(n=>{if(!node&&!n.data.stale&&sentenceKey(n.data)===row.key)node=n;});
+      }
       if(!node||node.rowIndex==null){grid.deselectAll();return;}
       node.setSelected(true,true);
       if(scroll)grid.ensureIndexVisible(node.rowIndex,'middle');
@@ -101,7 +122,7 @@ function blankPane(name,onModuleChange,register,onLocate,onStatus){
     group.append(new Option('settings.json','settings'));
     select.append(group);
     select.value='';
-    select.addEventListener('change',()=>{if(['settings','translation'].includes(select.value))onModuleChange?.(select.value);});
+    select.addEventListener('change',()=>{if(['settings','translation','transm'].includes(select.value))onModuleChange?.(select.value);});
     const actions=document.createElement('div');actions.className='ocr-source-undo-redo';
     actions.setAttribute('role','group');actions.setAttribute('aria-label','源码撤销与重做');
     const undo=document.createElement('button');undo.type='button';undo.id='undo';
@@ -235,7 +256,7 @@ export function createFrameWorkspace(container,{onStatus=()=>{},onModuleChange=(
   return Object.freeze({isPromptActive:()=>previewReader?.isPromptActive()??false,
     getPromptText:()=>previewReader?.getPromptText()??null,
     savePrompt:()=>previewReader?.savePrompt(),
-    setTranslationRows(rows){originalGrid?.setTranslationRows(rows);},
+    setTranslationRows(rows,view='original'){originalGrid?.setTranslationRows(rows,view);originalGrid?.locate(rows?focused:null,{scroll:false});},
     setJSONArtifact(artifact){previewReader?.setJSONArtifact(artifact);},
     setReadingDocument:applyReading,activate(){if(container.clientWidth&&container.clientHeight)
     dockview.layout(container.clientWidth,container.clientHeight);previewReader?.layout();},

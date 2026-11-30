@@ -5,7 +5,7 @@ import './frame.css';
 import {createFrameWorkspace} from './layout.js';
 import {initializeTable,loadTable} from '../translation/preparation.js';
 import {wireSQLGroup,createSQLActions,createTransmActions} from '../translation/sql-actions.js';
-import {requestTransm} from '../translation/transm-client.js';
+import {requestTransm,loadTransm} from '../translation/transm-client.js';
 import {createReadingDocument} from '../translation/document.js';
 import {createTranslationJSON} from '../translation/export-json.js';
 import {startFrameAutoUpdate} from './refresh.js';
@@ -36,14 +36,15 @@ let settings=null,loadingSettings=null,currentModule='frame';
 // announcements without touching the shared status or Save component.
 let probeGeneration=0,verifiedPath='',selectedPath='';
 let preparation=null,preparationRequest=null,sqlState='unknown',sqlMessage='',transmTaskId=null;
-let startup=true;
+let startup=true,transmTable=null,transmRequest=null,transmError="";
 const sqlActions=createSQLActions(()=>void loadSQL({initialize:true,open:true}),()=>void loadSQL());
 function openSQLActions(){if(verifiedPath)sqlActions.open(sqlState,sqlMessage,Boolean(preparationRequest));}
-const transmActions=createTransmActions(requestTransm,topStatus);
+const transmActions=createTransmActions(requestTransm,topStatus,ctx=>void refreshTransm(ctx.path,ctx.taskId));
 function openTransmActions(){if(verifiedPath)transmActions.open({path:verifiedPath,taskId:!preparationRequest&&sqlState==='ready'?transmTaskId:null});}
 wireSQLGroup(frameFileSelect,openSQLActions,{transm:openTransmActions});
+function clearTransm(){transmRequest?.abort();transmRequest=null;transmTable=null;transmError="";}
 function clearPreparation(){
-  transmActions.close();transmTaskId=null;preparationRequest?.abort();preparationRequest=null;preparation=null;sqlState='unknown';sqlMessage='';sqlActions.close();
+  clearTransm();transmActions.close();transmTaskId=null;preparationRequest?.abort();preparationRequest=null;preparation=null;sqlState='unknown';sqlMessage='';sqlActions.close();
   frame.setTranslationRows(null);frame.setReadingDocument(null);frame.setJSONArtifact(null);syncNavigation();
 }
 function settingsNav(){return $('settings-workspace').querySelector('.ocr-source-file-select');}
@@ -57,18 +58,41 @@ function syncNavigation(){
       if(preparation&&sqlState==='ready')group.append(new Option('译句表','translation'));
       else{const hint=new Option('尚无可加载表','sql-empty');hint.disabled=true;group.append(hint);}
       const transm=document.createElement('optgroup');transm.label='transm';
-      const hint=new Option('导入校译结果（点击组标题）','transm-empty');hint.disabled=true;transm.append(hint);
+      if(transmTable?.state==='ready')transm.append(new Option('翻译表','transm'));
+      else{const hint=new Option('导入校译结果（点击组标题）','transm-empty');hint.disabled=true;transm.append(hint);}
       select.prepend(group,transm);
     }
-    select.value=select===frameFileSelect?(preparation?'translation':''):'settings';
+    select.value=select===frameFileSelect?(preparation?(currentModule==='transm'&&transmTable?.state==='ready'?'transm':'translation'):''):'settings';
     select.ocrNavigationSelect?.refresh();
   }
 }
-async function loadSQL({initialize=false,open=false}={}){
+async function refreshTransm(path,taskId){
+  if(!taskId||path!==verifiedPath||path!==selectedPath||taskId!==transmTaskId)return null;
+  transmRequest?.abort();const controller=new AbortController();transmRequest=controller;
+  const current=()=>transmRequest===controller&&path===verifiedPath&&path===selectedPath&&taskId===transmTaskId;
+  try{
+    const table=await loadTransm(path,taskId,{signal:controller.signal});
+    if(!current())return null;
+    transmTable=table;transmError="";
+    if(currentModule==='transm'){
+      if(table.state==='ready')frame.setTranslationRows(table.rows,'transm');
+      else enterTranslation('translation');
+    }
+    syncNavigation();return table;
+  }catch(error){
+    if(current()){
+      transmTable=null;transmError=error.message;
+      if(currentModule==='transm')enterTranslation('translation');
+      syncNavigation();topStatus('翻译表加载失败：'+error.message,'error');
+    }
+    return null;
+  }finally{if(transmRequest===controller)transmRequest=null;}
+}
+async function loadSQL({initialize=false,open=false,view='translation'}={}){
   const path=verifiedPath;
   if(!path||path!==selectedPath)return;
   if(initialize&&(!['missing','legacy'].includes(sqlState)||preparationRequest))return;
-  transmActions.close();transmTaskId=null;preparationRequest?.abort();sqlActions.close();
+  const wasTransm=currentModule==='transm';clearTransm();transmActions.close();transmTaskId=null;preparationRequest?.abort();sqlActions.close();
   const controller=new AbortController();preparationRequest=controller;
   const current=()=>preparationRequest===controller&&verifiedPath===path&&selectedPath===path;
   topStatus(initialize?'正在初始化译句表及无损回填校验…':'正在只读检查译句表…');
@@ -77,7 +101,7 @@ async function loadSQL({initialize=false,open=false}={}){
     if(!current())return;
     if(!initialize&&result.state!=='ready'){
       clearPreparation();sqlState=result.state;
-      if(currentModule==='translation'){currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
+      if(['translation','transm'].includes(currentModule)){currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
       syncNavigation();
       topStatus(result.state==='legacy'?'旧译句表需要补全字段 · 请打开 SQL 组':'尚无译句表 · 请打开 SQL 组初始化','warning');
       return;
@@ -91,8 +115,11 @@ async function loadSQL({initialize=false,open=false}={}){
     preparation=result;transmTaskId=JSON.parse(input.text).task_id;sqlState='ready';sqlMessage='';
     frame.setTranslationRows(result.rows);frame.setReadingDocument(model,path);frame.setJSONArtifact(artifact);
     syncNavigation();
-    if((open&&currentModule==='settings')||currentModule==='translation')enterTranslation();
+    const table=await refreshTransm(path,transmTaskId);
+    if(!current())return;
+    if((open&&currentModule==='settings')||['translation','transm'].includes(currentModule))enterTranslation((open?view:wasTransm?'transm':'translation')==='transm'&&table?.state==='ready'?'transm':'translation');
     else topStatus('✓ 已有译句表 · '+result.rows.length+' 句 · 可直接加载','ok');
+    if(transmError)topStatus('翻译表加载失败：'+transmError+' · 原译句表仍可使用','error');
   }catch(error){
     if(!current())return;
     clearPreparation();sqlState='error';sqlMessage=error.message;
@@ -102,15 +129,15 @@ async function loadSQL({initialize=false,open=false}={}){
     if(preparationRequest===controller){preparationRequest=null;syncNavigation();}
   }
 }
-function enterTranslation(){
+function enterTranslation(view='translation'){
   if(!preparation||sqlState!=='ready')return;
-  currentModule='translation';$('workspace').hidden=false;$('settings-workspace').hidden=true;$('global-save').disabled=false;
-  topStatus('✓ 译句表 · '+preparation.rows.length+' 句 · 可翻译 '+preparation.rows.filter(r=>r.translatable).length+' 句','ok');
+  currentModule=view;frame.setTranslationRows(view==='transm'?transmTable.rows:preparation.rows,view==='transm'?'transm':'original');$('workspace').hidden=false;$('settings-workspace').hidden=true;$('global-save').disabled=false;
+  topStatus(view==='transm'?'✓ 翻译表 · '+transmTable.rows.length+' 条 · 当前 '+transmTable.rows.filter(r=>!r.stale).length+' · 旧指纹 '+transmTable.rows.filter(r=>r.stale).length:'✓ 译句表 · '+preparation.rows.length+' 句 · 可翻译 '+preparation.rows.filter(r=>r.translatable).length+' 句','ok');
   syncNavigation();frame.activate();
 }
 async function verifyWorkspaceIO(selected,{afterSave=false,uncommitted=false,autoOpen=false}={}){
   const generation=++probeGeneration;
-  transmActions.close();transmTaskId=null;preparationRequest?.abort();preparationRequest=null;sqlActions.close();
+  clearTransm();transmActions.close();transmTaskId=null;preparationRequest?.abort();preparationRequest=null;sqlActions.close();
   if(selected!==selectedPath){selectedPath=selected;verifiedPath='';clearPreparation();}
   if(!selected){verifiedPath='';clearPreparation();
     topStatus(afterSave?'✓ 全局设置已保存 · 尚未绑定工作目录':'尚未绑定工作区资料目录','warning');return;
@@ -212,7 +239,7 @@ function mountSettingsNavigation(){
   // Clone only the underlying authoritative select/optgroup, never Tom's DOM.
   select.append(...[...frameFileSelect.children].map(child=>child.cloneNode(true)));
   select.value='settings';
-  select.addEventListener('change',()=>{if(['settings','translation'].includes(select.value))void showModule(select.value);});
+  select.addEventListener('change',()=>{if(['settings','translation','transm'].includes(select.value))void showModule(select.value);});
   const actions=document.createElement('div');actions.className='ocr-source-undo-redo';
   actions.setAttribute('role','group');actions.setAttribute('aria-label','源码撤销与重做');
   for(const [name,action,label] of [['undo',()=>settings?.undo(),'撤销'],
@@ -229,7 +256,7 @@ function mountSettingsNavigation(){
   syncNavigation();refreshSettingsHistory();
 }
 async function showModule(name){
-  if(name==='translation'){if(preparation&&sqlState==='ready')return loadSQL({open:true});return;}
+  if(['translation','transm'].includes(name)){if(preparation&&sqlState==='ready')return loadSQL({open:true,view:name});return;}
   currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;$('global-save').disabled=false;
   ++probeGeneration;
   topStatus('正在打开全局设置…');

@@ -60,7 +60,7 @@ export function createSQLActions(onInitialize,onRecheck){
 
 
 // WP06BR: reuse the SQL group and dialog, only bind the existing transm API.
-export function createTransmActions(request,onStatus){
+export function createTransmActions(request,onStatus,onImported=()=>{}){
   const {dialog,info,buttons,init,recheck,warning,close}=createDataActions(
     'translation-transm-actions-dialog','transm · 导入校译结果','');
   const pathLabel=document.createElement('p');info.before(pathLabel);
@@ -103,6 +103,7 @@ export function createTransmActions(request,onStatus){
       if(importing){
         info.textContent='导入完成。';close.textContent='关闭';
         onStatus('✓ transm 导入完成 · 新增 '+result.inserted+' · 更新 '+result.updated+' · 跳过 '+result.skipped+' · 拒绝文件 '+result.rejected_files,'ok');
+        onImported(currentContext);
       }else{plan=result;info.textContent='预检完成'+(result.inserted+result.updated?'，请确认导入。':'，没有需要写入的结果。');}
     }catch(error){
       if(current()){
