@@ -59,6 +59,14 @@ export function reviewCheck(text,aria,reason){
 // or reparent a Dockview group when a book or its AI list changes.
 export function mountComparisons(host){
  let panes=new Map();
+ // One legend travels with the first actual AI toolbar on every list change.
+ // Use the same classes as CM6 decorations so the swatches cannot drift.
+ const legend=document.createElement('div');legend.className='transm-correction-legend';legend.setAttribute('role','group');legend.setAttribute('aria-label','校正颜色图例');
+ for(const [kind,state,label] of [['added','agreed','一致增加'],['removed','agreed','一致删除'],['added','disputed','分歧增加'],['removed','disputed','分歧删除']]){
+  const item=document.createElement('span');item.className='transm-legend-item';item.title=label;
+  const mark=document.createElement('span');mark.className='transm-correction-'+kind+' transm-correction-'+state;mark.textContent=kind==='added'?'+':'−';mark.setAttribute('aria-hidden','true');
+  item.append(mark,document.createTextNode(label));legend.append(item);
+ }
  function sync(ids){
   const wanted=ids.length?ids:[''];
   for(const [id,pane] of panes)if(!wanted.includes(id)){pane.editor.dispose();pane.element.remove();panes.delete(id);}
@@ -75,6 +83,11 @@ export function mountComparisons(host){
   }
   const actual=[...host.children];
   if(actual.some((el,i)=>el.dataset.aiPane!==wanted[i]))for(const id of wanted)host.append(panes.get(id).element);
+  if(!ids.length)legend.remove();
+  else{
+   const bar=panes.get(wanted[0]).element.querySelector('.ocr-source-file-toolbar');
+   if(legend.parentElement!==bar)bar.insertBefore(legend,bar.querySelector('.sentence-review-check'));
+  }
  }
  sync([]);
  return {sync,show(comparison,line){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};pane.editor.setText(display.text,{marks:display.marks});}},

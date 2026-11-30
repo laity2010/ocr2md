@@ -26,7 +26,7 @@ try{
    const source_rows=[{source_line:1,sentence_index:0,raw:'Intro\n',translatable:false,protected:[]},{source_line:2,sentence_index:0,raw:'Heding! abc?\n',translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
    const saved=new Map();
    const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse',corrected:'Heading abc?\n'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
-   saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse',corrected:'Heading abc?\n'},{...base('/demo/books/c'),AI_ID:'grok',corrected:'Heading ab?\n'}]});
+   saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse',corrected:'Heading abc?\n'},{...base('/demo/books/c'),AI_ID:'gemini',corrected:'Heading ab?\n'}]});
    await page.route('**/labs/lab-frame/api/workspace-io/session',r=>r.fulfill({json:{authorized:true}}));
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
    await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
@@ -71,7 +71,7 @@ try{
    }
    async function bind(path,status){await adopt(path);await waitStatus(status);assert.equal(probes.at(-1),path);}
    async function checkRows(three=false){
-     const count=three?4:3,ids=three?['gpt','grok','muse']:['gpt','muse'];
+     const count=three?4:3,ids=three?['gemini','gpt','muse']:['gpt','muse'];
      await waitStatus('✓ 翻译表 · '+count+' 条');
      await workspace.waitFor({state:'visible'});
      await page.waitForFunction(()=>document.querySelector('#workspace .ocr-ag-module-select')?.value==='transm');
@@ -92,6 +92,13 @@ try{
      assert.equal(await workspace.locator('.dv-content-container').count(),3);
      assert.deepEqual(await workspace.locator('[data-ai-pane]').evaluateAll(nodes=>nodes.map(n=>n.dataset.aiPane).sort()),ids);
      assert.equal(await workspace.locator('.ocr-detached-pdf-pane,.ocr-preview-pane').count(),0);
+     const legend=workspace.locator('.transm-correction-legend');
+     assert.equal(await legend.count(),1);
+     assert.equal(await legend.evaluate(el=>el.closest('[data-ai-pane]').dataset.aiPane),ids[0]);
+     assert.equal(await legend.evaluate(el=>el.parentElement.classList.contains('ocr-source-file-toolbar')),true);
+     assert.deepEqual(await legend.locator('.transm-legend-item').allTextContents(),['+一致增加','−一致删除','+分歧增加','−分歧删除']);
+     assert.deepEqual(await legend.locator('.transm-legend-item>span').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).backgroundColor)),['rgb(65, 99, 66)','rgb(87, 60, 57)','rgb(116, 96, 44)','rgb(99, 80, 120)']);
+
      const layout=await workspace.evaluate(el=>{
        const rect=s=>el.querySelector(s).getBoundingClientRect().toJSON();
        return {source:rect('#editor'),grid:rect('.ocr-outline-pane'),ai:[...el.querySelectorAll('[data-ai-pane]')].map(n=>n.getBoundingClientRect().toJSON()),width:el.clientWidth,height:el.clientHeight};
@@ -103,7 +110,7 @@ try{
      assert(Math.max(...layout.ai.map(r=>r.height))-Math.min(...layout.ai.map(r=>r.height))<20,JSON.stringify(layout));
      for(const id of ids){
        const pane=workspace.locator('[data-ai-pane="'+id+'"]');
-       const marks=(kind,state)=>pane.locator('.transm-correction-'+kind+'.transm-correction-'+state);
+       const marks=(kind,state)=>pane.locator('.cm-content .transm-correction-'+kind+'.transm-correction-'+state);
        assert.equal(await marks('added','agreed').textContent(),'a');
        assert.equal(await marks('removed','agreed').textContent(),'!');
        assert.equal(await marks('added','agreed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(65, 99, 66)');
@@ -125,9 +132,9 @@ try{
      assert.deepEqual(await gutter(),['1','2','3','4']);
      await workspace.locator('#editor .cm-line').nth(2).click();
      await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-content')].every(el=>el.textContent.includes('缺失句')));
-     assert.equal(await workspace.locator('[data-ai-pane] .transm-correction-added,[data-ai-pane] .transm-correction-removed').count(),0);
+     assert.equal(await workspace.locator('[data-ai-pane] .cm-content .transm-correction-added,[data-ai-pane] .cm-content .transm-correction-removed').count(),0);
      await cells.filter({hasText:'muse'}).click();
-     await page.waitForFunction(()=>document.querySelector('[data-ai-pane="gpt"] .transm-correction-added.transm-correction-agreed')?.textContent==='a');
+     await page.waitForFunction(()=>document.querySelector('[data-ai-pane="gpt"] .cm-content .transm-correction-added.transm-correction-agreed')?.textContent==='a');
      await all.uncheck();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===2);
      assert.deepEqual(await gutter(),['2']);assert.equal(requests.length,before);
