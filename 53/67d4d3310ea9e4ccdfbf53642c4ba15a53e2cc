@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"3150a87830c74607b3e8fd0bd27ec917","branch":"refs/heads/experiment/lab-transm","baseline":"5367d4d3310ea9e4ccdfbf53642c4ba15a53e2cc","event":"START","utc":"2026-11-30T13:59:24.157841+00:00","wp":"WP07E4B","goal":"复用CM6 effect/history保存采用标记，恢复已保存校正选择；850ms空闲合并CAS保存，Undo/Redo、全局保存、失败保留、目录切换和导入防丢；源码预览即时派生，不改SQL契约、上游、布局或译文仲裁UI","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"3150a87830c74607b3e8fd0bd27ec917","branch":"refs/heads/experiment/lab-transm","baseline":"5367d4d3310ea9e4ccdfbf53642c4ba15a53e2cc","event":"RUN_START","utc":"2026-11-30T14:02:02.487598+00:00","phase":"wp07e4b-implementation","step":"3bda8c6cf21e4f2bb49859f02d982c6b"}
