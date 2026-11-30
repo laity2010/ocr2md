@@ -7,3 +7,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"3f718b006b014337b0274e67f36d4bee","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"3f718b006b014337b0274e67f36d4bee","branch":"refs/heads/experiment/lab-transm","baseline":"f324d7a3d1d69ed6bab692b6d04effe5ffc3ebee","event":"RUN_START","utc":"2026-11-30T12:33:05.738451+00:00","phase":"wp07e3c-build-test","step":"882c5098ab074bf2973de23500673e89"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"3f718b006b014337b0274e67f36d4bee","branch":"refs/heads/experiment/lab-transm","baseline":"f324d7a3d1d69ed6bab692b6d04effe5ffc3ebee","event":"RUN_EXIT","utc":"2026-11-30T12:34:21.055394+00:00","phase":"wp07e3c-build-test","step":"882c5098ab074bf2973de23500673e89","exit_code":1}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"3f718b006b014337b0274e67f36d4bee","branch":"refs/heads/experiment/lab-transm","baseline":"f324d7a3d1d69ed6bab692b6d04effe5ffc3ebee","event":"END","utc":"2026-11-30T12:36:12.379452+00:00","result":"FAIL","commit":"86c82ea40ab1f8442aa53a619452c9e9a5a4e690","evidence":"Node16/16与Vite25.48秒通过；Chromium设置表启动超时，诊断复现Dockview调用预览resource.layout缺失。候选保全，不发布；线上维持WP07E3B。","release":"FORBIDDEN","remote_ref":"refs/heads/archive/lab-transm-wp07e3c-failed"}
