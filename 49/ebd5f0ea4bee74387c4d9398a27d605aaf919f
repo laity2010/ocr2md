@@ -13,3 +13,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"1cd74d8caf454bac898715f045531dc4","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"f98472581f204fac8d71e6e1deaa6b09","branch":"refs/heads/experiment/lab-transm","baseline":"49ebd5f0ea4bee74387c4d9398a27d605aaf919f","event":"START","utc":"2026-11-30T09:54:13.263208+00:00","wp":"WP07E1R","goal":"从49ebd5f重新实现分句州60/40布局：固定Dockview分组，左侧内部动态AI比较窗；同快照原文只读与当前行定位，撤除PDF，保留导入，暂不仲裁。","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"f98472581f204fac8d71e6e1deaa6b09","branch":"refs/heads/experiment/lab-transm","baseline":"49ebd5f0ea4bee74387c4d9398a27d605aaf919f","event":"RUN_START","utc":"2026-11-30T09:55:35.753584+00:00","phase":"wp07e1r-layout","step":"d70391bd65f84b25a4b61885a61b9126"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"f98472581f204fac8d71e6e1deaa6b09","branch":"refs/heads/experiment/lab-transm","baseline":"49ebd5f0ea4bee74387c4d9398a27d605aaf919f","event":"RUN_EXIT","utc":"2026-11-30T09:55:47.477376+00:00","phase":"wp07e1r-layout","step":"d70391bd65f84b25a4b61885a61b9126","exit_code":1}
