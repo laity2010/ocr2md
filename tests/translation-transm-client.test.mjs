@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {requestTransm,loadTransm} from '../ui/translation/transm-client.js';
+import {requestTransm,loadTransm,saveTransmAdoptions} from '../ui/translation/transm-client.js';
 const source_rows=[{source_line:1,sentence_index:0,raw:'Heding',protected:[],translatable:true}];
 const taskId='a'.repeat(64),plan='b'.repeat(64),context={path:'/book',taskId};
 const report=(state='preview')=>({schema:'ocr2md-transm/v1',state,mode:'incremental',task_id:taskId,plan_sha256:plan,files:[],inserted:1,updated:0,skipped:0,changed_fingerprint:0,rejected_files:0});
@@ -44,4 +44,18 @@ test('discover the authoritative task without preparing or exporting JSON',async
  const fetcher=async()=>({ok:true,json:async()=>value});
  const result=await loadTransm('/book',null,{fetcher});assert.equal(result.state,'missing');assert.equal(result.taskId,taskId);assert.deepEqual(result.rows,[]);
  await assert.rejects(loadTransm('/book',null,{fetcher:async()=>({ok:true,json:async()=>({...value,task_id:'bad'})})}));
+});
+
+test('adoption save is explicit and compare-and-swap bound, rejects invalid receipts',async()=>{
+ const revision='f'.repeat(64),next='e'.repeat(64);
+ const changes=[{source_line:1,sentence_index:0,fingerprint:'d'.repeat(64),field:'adopted_corrected',AI_ID:'gpt'}];
+ const receipt={schema:'ocr2md-transm/v1',state:'adopted',task_id:taskId,adoption_revision:next,updated:1};
+ const ack=await saveTransmAdoptions('/book',taskId,revision,changes,{fetcher:async(url,o)=>{
+  assert.equal(url,'/labs/lab-transm/api/transm/adopt');assert.equal(o.method,'POST');assert.equal(o.credentials,'same-origin');
+  assert.deepEqual(JSON.parse(o.body),{workspace:'/book',adoption_revision:revision,changes});
+  return {ok:true,json:async()=>receipt};
+ }});
+ assert.equal(ack.adoption_revision,next);
+ await assert.rejects(saveTransmAdoptions('/book',taskId,revision,changes,{fetcher:async()=>({ok:false,status:409,json:async()=>({error:'采用冲突'})})}),/冲突/);
+ await assert.rejects(saveTransmAdoptions('/book',taskId,revision,changes,{fetcher:async()=>({ok:true,json:async()=>({...receipt,task_id:next})})}),/回执/);
 });

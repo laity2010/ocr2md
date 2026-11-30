@@ -165,6 +165,66 @@ class TransmTests(unittest.TestCase):
         self.snap=snapshot('Changed upstream.\n')
         with self.assertRaises(runtime.TranslationError):self.preview()
         self.assertEqual(self.path.read_bytes(),before)
+    def test_adoption_legacy_read_only_migration_and_independent_flags(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute(transm.DDL);db.commit()
+        self.put('gpt');self.put('muse');self.apply()
+        before=self.path.read_bytes();source=self.upstream();files={p.name:p.read_bytes() for p in self.trans.iterdir()}
+        loaded=self.load();self.assertEqual(self.path.read_bytes(),before)
+        self.assertTrue(all(r['adopted_corrected']==r['adopted_translated']==0 for r in loaded['rows']))
+        r=loaded['rows'][0]
+        def change(field,ai):
+            return {**{k:r[k] for k in ('source_line','sentence_index','fingerprint')},'field':field,'AI_ID':ai}
+        def save(rev,changes):
+            return transm.save_adoptions(self.folder,self.read_preparation,rev,changes)
+        rev=loaded['adoption_revision']
+        # Invalid and no-op saves do not migrate the old schema.
+        self.assertEqual(save(rev,[change('adopted_corrected',None)])['updated'],0)
+        self.assertEqual(self.path.read_bytes(),before)
+        with self.assertRaises(runtime.TranslationError):save(rev,[change('adopted_corrected','missing')])
+        self.assertEqual(self.path.read_bytes(),before)
+        ack=save(rev,[change('adopted_corrected','gpt'),change('adopted_translated','muse')])
+        self.assertEqual(ack['updated'],2)
+        after=self.load();self.assertEqual(after['adoption_revision'],ack['adoption_revision'])
+        self.assertNotEqual(rev,ack['adoption_revision'])
+        def flags(v):
+            return {x['AI_ID']:(x['adopted_corrected'],x['adopted_translated']) for x in v['rows'] if (x['source_line'],x['sentence_index'])==(r['source_line'],r['sentence_index'])}
+        self.assertEqual(flags(after),{'gpt':(1,0),'muse':(0,1)})
+        self.assertEqual([{k:x[k] for k in transm.FIELDS} for x in after['rows']],[{k:x[k] for k in transm.FIELDS} for x in loaded['rows']])
+        frozen=self.path.read_bytes()
+        with self.assertRaises(runtime.TranslationError):save(rev,[change('adopted_corrected',None)])
+        with self.assertRaises(runtime.TranslationError):save(ack['adoption_revision'],[change('adopted_corrected',None),change('adopted_corrected','muse')])
+        self.assertEqual(self.path.read_bytes(),frozen)
+        save(ack['adoption_revision'],[change('adopted_corrected','muse')])
+        self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,1)})
+        self.assertEqual(self.preview('full')['updated'],0)
+        self.apply('full');self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,1)})
+        # Reimport changes only the selected translated value, not corrected.
+        self.put('muse',self.answer('muse',suffix=' NEW'))
+        self.apply('full');self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,0)})
+        current=self.load();save(current['adoption_revision'],[change('adopted_corrected',None)])
+        self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(0,0)})
+        self.assertEqual(self.upstream(),source)
+        self.assertEqual((self.trans/'sentences.json').read_bytes(),files['sentences.json'])
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT sql FROM sqlite_master WHERE name='transm'").fetchone()[0],transm.DDL_FLAGS)
+            self.assertEqual({x[0] for x in db.execute("SELECT name FROM sqlite_master WHERE type='table'")},{'sentence','translation','transm'})
+            transm.authorize(db,adoption=True)
+            for sql in ["UPDATE transm SET corrected='bad'","DELETE FROM transm","UPDATE sentence SET raw='bad'","ALTER TABLE transm ADD COLUMN evil INT"]:
+                with self.assertRaises(sqlite3.DatabaseError):db.execute(sql)
+    def test_adoption_stale_and_atomic_batch_rejected(self):
+        self.put('gpt');self.put('muse');self.apply()
+        old=self.load();r=old['rows'][0]
+        change={**{k:r[k] for k in ('source_line','sentence_index','fingerprint')},'field':'adopted_corrected','AI_ID':'gpt'}
+        before=self.path.read_bytes()
+        with self.assertRaises(runtime.TranslationError):
+            transm.save_adoptions(self.folder,self.read_preparation,old['adoption_revision'],[change,{**change,'source_line':9999}])
+        self.assertEqual(self.path.read_bytes(),before)
+        self.install_source('Alpha $y$ words. Another sentence.\nSecond line.\n',replace=True)
+        fresh=self.load();before=self.path.read_bytes()
+        with self.assertRaises(runtime.TranslationError):transm.save_adoptions(self.folder,self.read_preparation,fresh['adoption_revision'],[change])
+        self.assertEqual(self.path.read_bytes(),before)
+
     def test_public_read_port_and_retirement_gate(self):
         with patch.object(runtime,'public_get',return_value=(200,self.table)) as get:
             self.assertEqual(runtime.public_preparation(self.folder,'cookie'),self.table)
@@ -200,5 +260,16 @@ class TransmTests(unittest.TestCase):
         self.assertEqual(code,200);self.assertEqual(a['inserted'],len(self.index))
         self.assertEqual(call('transm/load',method='GET')[1]['state'],'ready')
         self.assertEqual(call('transm/load',method='GET',cookie='bad')[0],403)
+        loaded=call('transm/load',method='GET')[1];r=loaded['rows'][0]
+        payload={'workspace':str(self.folder),'adoption_revision':loaded['adoption_revision'],'changes':[{**{k:r[k] for k in ('source_line','sentence_index','fingerprint')},'field':'adopted_corrected','AI_ID':'gpt'}]}
+        before=self.path.read_bytes()
+        self.assertEqual(call('transm/adopt',origin='https://bad',payload=payload)[0],403)
+        self.assertEqual(call('transm/adopt',cookie='bad',payload=payload)[0],403)
+        self.assertEqual(call('transm/adopt',method='GET',payload=payload)[0],405)
+        self.assertEqual(self.path.read_bytes(),before)
+        code,ack=call('transm/adopt',payload=payload);self.assertEqual(code,200);self.assertEqual(ack['state'],'adopted')
+        self.assertEqual(call('transm/adopt',payload=payload)[0],409)
+        self.assertEqual(call('transm/load',method='GET')[1]['rows'][0]['adopted_corrected'],1)
+
 
 if __name__=='__main__':unittest.main()

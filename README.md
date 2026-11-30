@@ -69,3 +69,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E3E · 采用实时更新与光标保护
 
 真实答卷只读诊断：三AI各432条、21个校正分歧MDLine，正式发布包在分歧/全部模式下6次采用或取消均更新最终CM6，但整段替换使段内光标退到段首。原用户实机“未实时反映”的完全相同现象尚未复现，先修复这个已证实的缺陷。adoptionChanges 在同一MDLine内按句身份计算实际字符变更，复用 correctionChanges 的Unicode及有界LCS，使用旧投影UTF-16位置生成一次CM6事务，保留未变字符、其他句和其他行上的光标映射；无文本变化不发文档变更。左侧候选内容与差异装饰未变时不重复分发CM6更新，仅同步采用checkbox；源码和预览仍消费同一最终投影并同步刷新。不改变仲裁规则、筛选、布局、SQL或答卷。直接测试覆盖Unicode、长句回退、多句切换与取消、后续行及光标映射；双浏览器既有导入回归增加段内光标断言。
+
+## WP07E4A · 采用标记数据契约
+
+校译结果表 transm 是人工采用的唯一持久权威：adopted_corrected 与 adopted_translated 两个 INTEGER NOT NULL DEFAULT 0 CHECK(... IN (0,1))，按 source_line、sentence_index、fingerprint、target_language 各自最多一个 AI_ID 为1；历史指纹独立保存，不继承至当前句。新表直接创建带标记结构，旧表 GET 仅虚拟补0，不自动迁移；首次实际写入采用时在 BEGIN IMMEDIATE 内 ALTER 精确旧表，限定授权及结构回读，失败回滚。旧版写入器不识别迁移后结构，回退须保持该契约兼容，禁止用旧版覆盖已迁移表。没有新增表，translation、sentence、OCR、JSON 答卷及 corrected/translated 内容不因采用修改。现有导入器识别两个精确表结构，相同答卷保留标记；全量导入确实改变某一字段文本时仅清除该字段旧采用，增量/无变化不清除。GET transm/load 回传 adoption_revision（当前任务身份及全部已存结果与标记摘要）和标记；POST transm/adopt 接收 workspace、adoption_revision、changes（每项 source_line/sentence_index/fingerprint/field/AI_ID，AI_ID=null取消；field只允许两个采用字段），1000项/256KiB上限，复用授权、同源、唯一写入者门禁，拒绝过期指纹、缺失候选、冲突或结构不兼容；一次事务清除组内其他标记并设置唯一选中项，回读确认后返回新摘要。loadTransm/saveTransmAdoptions 为浏览器公开端口，直接测试覆盖。此航点仅数据及传输契约，UI尚未接入持久化、Undo/Redo与空闲保存，不在启动或导入中自动写采用。

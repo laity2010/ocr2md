@@ -26,10 +26,23 @@ export async function loadTransm(path,taskId,{fetcher=fetch,signal}={}){
     if(!Number.isSafeInteger(r?.source_line)||r.source_line<1||!Number.isSafeInteger(r.sentence_index)||r.sentence_index<0||!fields.every(k=>typeof r[k]==='string')||!['fingerprint','task_id','result_sha256'].every(k=>/^[0-9a-f]{64}$/.test(r[k])))throw Error('翻译表行无效');
     const key=JSON.stringify([r.source_line,r.sentence_index,r.fingerprint,r.AI_ID,r.target_language]);
     if(seen.has(key))throw Error('翻译表行身份重复');seen.add(key);
-    return Object.freeze({...r,stale});
+    for(const field of ['adopted_corrected','adopted_translated'])if(r[field]!==undefined&&r[field]!==0&&r[field]!==1)throw Error('采用标记无效');
+    return Object.freeze({...r,adopted_corrected:r.adopted_corrected??0,adopted_translated:r.adopted_translated??0,stale});
   }
   const rows=Object.freeze([...value.rows.map(r=>row(r,false)),...value.stale_rows.map(r=>row(r,true))]);
   if(!Array.isArray(value.source_rows)||value.state==='missing'&&value.source_rows.length)throw Error('原句快照无效');
   const comparison=createComparison(value.source_rows,rows);
-  return Object.freeze({state:value.state,taskId:value.task_id,rows,comparison});
+  if(value.adoption_revision!==undefined&&!/^[0-9a-f]{64}$/.test(value.adoption_revision))throw Error('采用摘要无效');
+  return Object.freeze({state:value.state,taskId:value.task_id,adoptionRevision:value.adoption_revision??null,rows,comparison});
+}
+
+/** Explicit save; never called from read-only load. CAS prevents stale writes. */
+export async function saveTransmAdoptions(path,taskId,revision,changes,{fetcher=fetch,signal}={}){
+ const digest=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
+ if(!path?.startsWith('/')||!digest(taskId)||!digest(revision)||!Array.isArray(changes)||!changes.length||changes.length>1000)throw Error('采用保存参数无效');
+ const response=await fetcher('/labs/lab-transm/api/transm/adopt',{method:'POST',cache:'no-store',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({workspace:path,adoption_revision:revision,changes}),signal});
+ const value=await response.json().catch(()=>null);
+ if(!response.ok)throw Error(value?.error||'HTTP '+response.status);
+ if(signal?.aborted||value?.schema!=='ocr2md-transm/v1'||value.state!=='adopted'||value.task_id!==taskId||!digest(value.adoption_revision)||!Number.isSafeInteger(value.updated)||value.updated<0)throw Error('采用保存回执无效');
+ return value;
 }

@@ -1,4 +1,4 @@
-"""Independent AI results; only explicit import writes the owned table."""
+"""Independent AI results and explicit adoption transactions in the owned table."""
 from collections import Counter
 from contextlib import closing
 import base64
@@ -27,6 +27,10 @@ DDL="""CREATE TABLE transm (
  result_sha256 TEXT NOT NULL,
  PRIMARY KEY(source_line,sentence_index,fingerprint,AI_ID,target_language)
 )"""
+FLAGS=('adopted_corrected','adopted_translated')
+ALL_FIELDS=FIELDS+FLAGS
+FLAG_COLUMNS=tuple(f'{f} INTEGER NOT NULL DEFAULT 0 CHECK({f} IN (0,1))' for f in FLAGS)
+DDL_FLAGS=DDL.replace('result_sha256 TEXT NOT NULL,','result_sha256 TEXT NOT NULL, '+', '.join(FLAG_COLUMNS)+',')
 INSERT='INSERT INTO transm ('+','.join(FIELDS)+') VALUES ('+','.join('?' for _ in FIELDS)+')'
 UPDATE=('UPDATE transm SET '+','.join(k+'=?' for k in FIELDS[len(KEY):])+
         ' WHERE '+' AND '.join(k+'=?' for k in KEY))
@@ -127,11 +131,18 @@ def scan(folder,table,common):
         files.append(entry)
     return task,index,digest,files,records
 
-def authorize(db,write=False):
+def authorize(db,write=False,migrate=False,adoption=False):
     def check(action,a,b,dbname,source):
         if source is not None:return sqlite3.SQLITE_DENY
         if action in (sqlite3.SQLITE_SELECT,sqlite3.SQLITE_TRANSACTION):return sqlite3.SQLITE_OK
         if action==sqlite3.SQLITE_READ and dbname=='main' and a in ('transm','sqlite_master','sqlite_schema'):return sqlite3.SQLITE_OK
+        if migrate:
+            if action==sqlite3.SQLITE_ALTER_TABLE and (a,b)==('main','transm'):return sqlite3.SQLITE_OK
+            if action==sqlite3.SQLITE_FUNCTION and b in ('printf','substr','length','glob'):return sqlite3.SQLITE_OK
+            if action==sqlite3.SQLITE_READ and dbname=='main' and a=='pragma_quick_check':return sqlite3.SQLITE_OK
+            if action==sqlite3.SQLITE_PRAGMA and (a,b,dbname)==('quick_check','transm','main'):return sqlite3.SQLITE_OK
+            if action==sqlite3.SQLITE_UPDATE and (a,b,dbname)==('sqlite_master','sql','main'):return sqlite3.SQLITE_OK
+        if adoption and action==sqlite3.SQLITE_UPDATE and dbname=='main' and a=='transm' and b in FLAGS:return sqlite3.SQLITE_OK
         if write and dbname=='main':
             if action in (sqlite3.SQLITE_INSERT,sqlite3.SQLITE_UPDATE) and a in ('transm','sqlite_master','sqlite_schema'):return sqlite3.SQLITE_OK
             if action==sqlite3.SQLITE_CREATE_TABLE and a=='transm':return sqlite3.SQLITE_OK
@@ -145,9 +156,35 @@ def stored_rows(db):
     if any(r[0]=='trigger' and r[2].casefold()=='transm' for r in catalog):
         raise TranslationError(409,'transm 含未知触发器，拒绝导入')
     if not owned:return False,[]
-    if owned!=[('table','transm','transm',DDL)]:
+    if owned not in ([('table','transm','transm',DDL)],[('table','transm','transm',DDL_FLAGS)]):
         raise TranslationError(409,'transm 表结构不兼容，保留原表')
-    return True,db.execute('SELECT '+','.join(FIELDS)+' FROM transm ORDER BY '+','.join(KEY)).fetchall()
+    flagged=owned[0][3]==DDL_FLAGS
+    rows=db.execute('SELECT '+','.join(ALL_FIELDS if flagged else FIELDS)+' FROM transm ORDER BY '+','.join(KEY)).fetchall()
+    if not flagged:rows=[(*r,0,0) for r in rows]
+    seen=set()
+    for row in rows:
+        for i,flag in enumerate(row[len(FIELDS):]):
+            if type(flag) is not int or flag not in (0,1):raise TranslationError(409,'采用标记无效')
+            group=(*row[:3],row[4],i)
+            if flag:
+                if group in seen:raise TranslationError(409,'同句采用标记冲突')
+                seen.add(group)
+    return True,rows
+
+def flags_exist(db):
+    return db.execute("SELECT sql FROM main.sqlite_master WHERE name='transm'").fetchone()==(DDL_FLAGS,)
+
+def adoption_revision(task_id,stored):
+    return sha(canonical({'task_id':task_id,'stored':stored}))
+
+def migrate_flags(db):
+    # Only exact legacy schema has reached here, no trigger accepted.
+    authorize(db,migrate=True)
+    try:
+        for column in FLAG_COLUMNS:db.execute('ALTER TABLE transm ADD COLUMN '+column)
+    finally:authorize(db,adoption=True)
+    if not flags_exist(db):raise TranslationError(409,'采用字段迁移结构不符')
+
 
 def plan(folder,table,common,mode,exists,stored):
     if mode not in ('full','incremental'):raise TranslationError(422,'未知导入模式')
@@ -163,7 +200,7 @@ def plan(folder,table,common,mode,exists,stored):
             action='inserted'
             if (row[0],row[1],row[3],row[4]) in historical:
                 counts['changed_fingerprint']+=1;by_file[row[3]]['changed_fingerprint']+=1
-        elif mode=='full' and row!=prior:action='updated'
+        elif mode=='full' and row!=prior[:len(FIELDS)]:action='updated'
         elif not prior[len(KEY)].strip() or not prior[len(KEY)+1].strip():action='updated'
         else:action='skipped'
         counts[action]+=1;by_file[row[3]][action]+=1
@@ -186,11 +223,17 @@ def import_results(folder,reader,common,mode,expected_plan=None):
             if writing:
                 if report['plan_sha256']!=expected_plan:raise TranslationError(409,'导入预检已变化，请重新扫描；未写入')
                 if actions:
-                    if not exists:db.execute(DDL)
+                    if not exists:db.execute(DDL_FLAGS)
+                    flagged=flags_exist(db)
+                    wanted={r[:len(KEY)]:r for r in stored}
                     for action,row in actions:
+                        key=row[:len(KEY)];prior=wanted.get(key)
+                        flags=tuple(prior[len(FIELDS)+i] if prior and prior[len(KEY)+i]==row[len(KEY)+i] else 0 for i in range(2))
                         if action=='inserted':db.execute(INSERT,row)
-                        else:db.execute(UPDATE,row[len(KEY):]+row[:len(KEY)])
-                    wanted={r[:len(KEY)]:r for r in stored};wanted.update({r[:len(KEY)]:r for _,r in actions})
+                        else:
+                            db.execute(UPDATE,row[len(KEY):]+key)
+                            if flagged:db.execute('UPDATE transm SET adopted_corrected=?, adopted_translated=? WHERE '+' AND '.join(k+'=?' for k in KEY),flags+key)
+                        wanted[key]=(*row,*flags)
                     if stored_rows(db)[1]!=sorted(wanted.values(),key=lambda r:r[:len(KEY)]):
                         raise TranslationError(409,'transm 回读不一致')
                 if identity(path)!=ident:raise TranslationError(409,'SQLite 文件已切换')
@@ -211,7 +254,7 @@ def load_results(folder,reader):
         table=reader();index=source_index(table)
         task=strict_json(input_bytes(table));rows=[];stale=[]
         for values in stored:
-            row=dict(zip(FIELDS,values));current=index.get((row['source_line'],row['sentence_index']))
+            row=dict(zip(ALL_FIELDS,values));current=index.get((row['source_line'],row['sentence_index']))
             if current and row['fingerprint']==current[1] and row['target_language']==task['target_language']:
                 for k in ('corrected','translated'):validate_text(row[k],current[0])
                 rows.append(row)
@@ -219,4 +262,60 @@ def load_results(folder,reader):
         if identity(path)!=ident:raise TranslationError(409,'SQLite 文件已切换')
         # The original rows belong to the same verified snapshot used above.
         source_rows=[{k:r[k] for k in ('source_line','sentence_index','raw','protected','translatable')} for r in table['rows']] if exists else []
-        return {'schema':SCHEMA,'state':'ready' if exists else 'missing','task_id':task['task_id'],'rows':rows,'stale_rows':stale,'source_rows':source_rows}
+        return {'schema':SCHEMA,'state':'ready' if exists else 'missing','task_id':task['task_id'],'rows':rows,'stale_rows':stale,'source_rows':source_rows,'adoption_revision':adoption_revision(task['task_id'],stored)}
+
+def save_adoptions(folder,reader,revision,changes):
+    """One CAS transaction. No client-provided text or schema operations."""
+    if not isinstance(revision,str) or not re.fullmatch(r'[0-9a-f]{64}',revision) or not isinstance(changes,list) or not 1<=len(changes)<=1000:
+        raise TranslationError(422,'采用保存参数错误')
+    requested={}
+    for c in changes:
+        if not isinstance(c,dict) or set(c)!={'source_line','sentence_index','fingerprint','field','AI_ID'}:
+            raise TranslationError(422,'采用字段错误')
+        line,idx,fp,field,ai=(c[k] for k in ('source_line','sentence_index','fingerprint','field','AI_ID'))
+        if type(line) is not int or line<1 or type(idx) is not int or idx<0 or not isinstance(fp,str) or not re.fullmatch(r'[0-9a-f]{64}',fp) or field not in FLAGS or ai is not None and (not isinstance(ai,str) or not AI_ID.fullmatch(ai)):
+            raise TranslationError(422,'采用句身份错误')
+        key=(line,idx,fp,field)
+        if key in requested:raise TranslationError(422,'重复采用句')
+        requested[key]=ai
+    path=folder/DB_NAME;ident=identity(path)
+    with closing(sqlite3.connect(path.as_uri()+'?mode=rw',uri=True,timeout=10)) as db:
+        authorize(db,adoption=True);db.execute('BEGIN IMMEDIATE')
+        try:
+            exists,stored=stored_rows(db)
+            if not exists:raise TranslationError(409,'校译结果表尚不存在')
+            table=reader();index=source_index(table);task=strict_json(input_bytes(table))
+            if adoption_revision(task['task_id'],stored)!=revision:raise TranslationError(409,'采用状态或答卷已变化，请重新核验')
+            language=task['target_language']
+            grouped={}
+            for r in stored:
+                if r[4]==language:grouped.setdefault(r[:3],[]).append(r)
+            wanted={r[:len(KEY)]:r for r in stored}
+            updates=[]
+            for (line,idx,fp,field),ai in requested.items():
+                current=index.get((line,idx));group=grouped.get((line,idx,fp),[])
+                if not current or current[1]!=fp or not group or ai is not None and not any(r[3]==ai for r in group):
+                    raise TranslationError(409,'采用句已过期或候选不存在')
+                fi=FLAGS.index(field)
+                if ai is not None:
+                    selected=next(r for r in group if r[3]==ai)
+                    validate_text(selected[len(KEY)+fi],current[0])
+                    if fi==0:
+                        raw=current[0]['raw'];value=refill(selected[len(KEY)],raw,current[0]['protected'])
+                        def shape(t):
+                            return (re.match(r'^\s*',t)[0],re.search(r'\s*$',t)[0],re.findall(r'(?:\r\n|\r|\n)[ \t]*',t))
+                        if shape(raw)!=shape(value):raise TranslationError(409,'校正改变原句结构')
+                for row in group:
+                    k=row[:len(KEY)];r=list(wanted[k]);flag=int(row[3]==ai)
+                    if r[len(FIELDS)+fi]!=flag:
+                        r[len(FIELDS)+fi]=flag;wanted[k]=tuple(r);updates.append((field,flag,k))
+            if updates:
+                if not flags_exist(db):migrate_flags(db)
+                for field,flag,key in updates:
+                    db.execute('UPDATE transm SET '+field+'=? WHERE '+' AND '.join(k+'=?' for k in KEY),(flag,*key))
+            expected=sorted(wanted.values(),key=lambda r:r[:len(KEY)])
+            if stored_rows(db)[1]!=expected or identity(path)!=ident:raise TranslationError(409,'采用回读或文件身份不一致')
+            db.commit()
+            return {'schema':SCHEMA,'state':'adopted','task_id':task['task_id'],'adoption_revision':adoption_revision(task['task_id'],expected),'updated':len(updates)}
+        except BaseException:
+            db.rollback();raise

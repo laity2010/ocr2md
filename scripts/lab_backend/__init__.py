@@ -67,8 +67,8 @@ def handle(handler,operation,parsed,common):
     def respond(code,obj):handler.respond(code,json.dumps(obj,ensure_ascii=False),'application/json; charset=utf-8')
     try:
         if common is None:raise TranslationError(503,'Frame 授权服务不可用')
-        if operation in ('transm/load','transm/preview','transm/import'):
-            from .transm import load_results,import_results
+        if operation in ('transm/load','transm/preview','transm/import','transm/adopt'):
+            from .transm import load_results,import_results,save_adoptions
             cookie=handler.headers.get('Cookie','')
             if operation=='transm/load':
                 if handler.command!='GET':raise TranslationError(405,'翻译表加载仅允许 GET')
@@ -82,10 +82,17 @@ def handle(handler,operation,parsed,common):
             if handler.headers.get('Transfer-Encoding'):raise TranslationError(400,'不支持 chunked')
             try:size=int(handler.headers.get('Content-Length','-1'))
             except ValueError:size=-1
-            if not 2<=size<=8192:raise TranslationError(413,'请求体超限')
+            if not 2<=size<=(262144 if operation=='transm/adopt' else 8192):raise TranslationError(413,'请求体超限')
             raw=handler.rfile.read(size)
             if len(raw)!=size:raise TranslationError(400,'请求体不完整')
             p=json.loads(raw)
+            if operation=='transm/adopt':
+                if not isinstance(p,dict) or set(p)!={'workspace','adoption_revision','changes'}:
+                    raise TranslationError(422,'采用保存请求字段错误')
+                folder=common.checked_workspace(p['workspace'],common.authorized_roots(cookie))
+                assert_owner(cookie)
+                respond(200,save_adoptions(folder,lambda:public_preparation(folder,cookie),p['adoption_revision'],p['changes']))
+                return
             fields={'workspace','mode'}|({'plan_sha256'} if operation=='transm/import' else set())
             if not isinstance(p,dict) or set(p)!=fields or p['mode'] not in ('full','incremental'):
                 raise TranslationError(422,'校译导入请求字段错误')
