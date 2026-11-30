@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"aa5cd3af682c4c199ab156585ba895ee","branch":"refs/heads/experiment/lab-translation","baseline":"a887391af1ed67af6c9495d5566d40595cf9a3ea","event":"START","utc":"2026-11-30T07:38:14.942305+00:00","wp":"WP06C","goal":"transm/load只读发现已导入翻译基础表，导入完成及刷新恢复导航子项；复用现有AG逐条显示全部字段与历史标识，原句窗和定位保留，不改数据库或导入协议。","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"aa5cd3af682c4c199ab156585ba895ee","branch":"refs/heads/experiment/lab-translation","baseline":"a887391af1ed67af6c9495d5566d40595cf9a3ea","event":"RUN_START","utc":"2026-11-30T07:39:51.522506+00:00","phase":"wp06c-implementation","step":"4b9c7438711842bb88cd7cfbcf6a5944"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"aa5cd3af682c4c199ab156585ba895ee","branch":"refs/heads/experiment/lab-translation","baseline":"a887391af1ed67af6c9495d5566d40595cf9a3ea","event":"RUN_EXIT","utc":"2026-11-30T07:40:00.956295+00:00","phase":"wp06c-implementation","step":"4b9c7438711842bb88cd7cfbcf6a5944","exit_code":0}
