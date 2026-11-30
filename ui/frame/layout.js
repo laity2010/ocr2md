@@ -53,7 +53,7 @@ function mountEmptyGrid(host,picker,onLocate){
     grid.setGridOption('rowData',rows??[]);
   }};
 }
-function blankPane(name,onModuleChange,resources,onLocate,onSelection){
+function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll){
   const element=document.createElement('div');
   let owned=null;
   if(name==='outline'){
@@ -93,7 +93,9 @@ function blankPane(name,onModuleChange,resources,onLocate,onSelection){
     const redo=document.createElement('button');redo.type='button';redo.id='redo';
     redo.textContent='↷';redo.setAttribute('aria-label','重做');redo.title='没有绑定文档';redo.disabled=true;
     actions.append(undo,redo);
-    bar.append(select,actions,reviewCheck('全部','全部','WP07E2 接入筛选'));element.append(bar);
+    const all=reviewCheck('全部','全部','显示完整原文；默认只显示校正分歧');
+    resources.all=all.querySelector('input');resources.all.addEventListener('change',()=>onAll(resources.all.checked));
+    bar.append(select,actions,all);element.append(bar);
     const body=document.createElement('div');body.className='ocr-cm-source frame-editor v2-source-session';
     body.id='editor';
     element.append(body);owned=()=>{const resource=mountReadOnly(body,onSelection);resources.source=resource;return resource;};
@@ -112,15 +114,23 @@ function addPanel(dockview,id,component,title,position){
 // Same outer placement as Sentence: AI left, source upper right, AG lower right.
 export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const resources={};
-  let comparison=null,active=null,sized=false;
+  let comparison=null,visible=null,active=null,all=false,sized=false;
   function showLine(line,scroll=false){
     active=line?.id??null;resources.source?.select(line,scroll);
     resources.comparison?.show(comparison,line);
   }
-  const onLocate=id=>{const line=comparison?.byLine.get(id);if(line)showLine(line,true);};
-  const onSelection=pos=>showLine(comparison?.at(pos));
+  const onLocate=id=>{const line=visible?.byLine.get(id);if(line)showLine(line,true);};
+  const onSelection=pos=>showLine(visible?.at(pos));
+  function render(previous){
+    visible=comparison?.project(all)??null;
+    resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
+    resources.all.checked=all;resources.all.disabled=!comparison;
+    const line=visible?.byLine.get(previous)??visible?.lines.find(l=>l.id>=previous)??visible?.lines.at(-1);
+    showLine(previous==null?visible?.lines[0]:line,true);
+  }
+  function onAll(checked){if(!comparison)return;const previous=active;all=checked;render(previous);}
   const dockview=createDockview(container,{theme:themeAbyss,
-    createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection)});
+    createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll)});
   const source=addPanel(dockview,'source','source','原文');
   addPanel(dockview,'comparison','comparison','AI 比较',{referencePanel:source,direction:'left'});
   const grid=addPanel(dockview,'outline','outline','翻译表',{referencePanel:source,direction:'below'});
@@ -131,11 +141,10 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
     resources.comparison?.layout();resources.source?.layout();
   }
   return Object.freeze({setTransmRows(rows,next=null){
-    const previous=active;comparison=next;
+    const previous=active;comparison=next;if(!next)all=false;
     resources.comparison?.sync(next?.aiIDs??[]);
     resources.grid?.setTransmRows(rows);
-    resources.source?.setText(next?.text??'');
-    showLine(next?.byLine.get(previous)??next?.lines[0],true);
+    render(previous);
     activate();
   },activate,dispose(){dockview.dispose();}});
 }

@@ -1,4 +1,5 @@
 import {template,refill} from './refill.js';
+import {correctionDiff} from './correction-diff.js';
 // Ephemeral projection only: original text and current answers are immutable.
 export function createComparison(sourceRows,answers){
  const lines=[],byLine=new Map(),sentences=new Map(),byAI=new Map();
@@ -29,10 +30,61 @@ export function createComparison(sourceRows,answers){
   while(lo<hi){const mid=(lo+hi)>>1;if(lines[mid].to<=pos)lo=mid+1;else hi=mid;}
   return lines[lo]??(pos===text.length?lines.at(-1):undefined);
  }
- function candidate(ai,id){
-  const line=byLine.get(id);if(!line)return '';
-  const map=byAI.get(ai);
-  return line.sentences.map(r=>r.translatable?(map?.get(r.source_line+':'+r.sentence_index)??'〔缺失句 '+r.sentence_index+'〕'):r.raw).join('');
+ // Match the Sentence state's reviewProjection: immutable source, remapped
+ // display offsets and original identity. Disagreement must be in the SAME
+ // sentence, with two or more actual current answers, never a missing answer.
+ const disputed=new Set();
+ let originalNumber=1;
+ for(const line of lines){
+  line.originalNumber=originalNumber;
+  originalNumber+=text.slice(line.from,line.to).split('\n').length-1;
+  for(const r of line.sentences){
+   if(!r.translatable)continue;
+   const key=r.source_line+':'+r.sentence_index;
+   const actual=aiIDs.map(ai=>byAI.get(ai).get(key)).filter(v=>v!==undefined);
+   if(new Set(actual).size>1&&actual.some(v=>v!==r.raw)){disputed.add(line.id);break;}
+  }
  }
- return Object.freeze({text,lines,byLine,aiIDs,at,candidate});
+ function candidateDisplay(ai,id){
+  const line=byLine.get(id);if(!line)return {text:'',marks:[]};
+  const map=byAI.get(ai);let text='';const marks=[];
+  for(const r of line.sentences){
+   const answer=r.translatable?map?.get(r.source_line+':'+r.sentence_index):undefined;
+   if(answer!==undefined){
+    const offset=text.length;
+    for(const mark of correctionDiff(r.raw,answer)){
+     marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
+    }
+    text+=answer;
+   }else text+=r.translatable?'〔缺失句 '+r.sentence_index+'〕':r.raw;
+  }
+  return {text,marks};
+ }
+ function candidate(ai,id){return candidateDisplay(ai,id).text;}
+ function project(all=false){
+  let markdown='',physical=0;const visible=[],numbers=[],byLine=new Map();
+  for(const line of lines){
+   if(!all&&!disputed.has(line.id))continue;
+   const raw=text.slice(line.from,line.to),from=markdown.length;
+   // Gutter numbers reflect the original physical Markdown lines, not
+   // the positions of filtered rows. No synthetic newline is appended.
+   let number=line.originalNumber;
+   if(!numbers.length||markdown.endsWith('\n'))numbers[physical]=number;
+   for(let i=0;i<raw.length;i++)if(raw[i]==='\n')numbers[++physical]=++number;
+   markdown+=raw;
+   const row={...line,sourceFrom:line.from,from,to:markdown.length};
+   visible.push(row);byLine.set(row.id,row);
+  }
+  // The projected final LF creates an empty CM line. Do not show a gutter
+  // number for a hidden following source line.
+  if(!all&&markdown.endsWith('\n'))numbers.pop();
+  function at(pos){
+   if(!visible.length||pos<0||pos>markdown.length||pos===markdown.length&&markdown.endsWith('\n'))return null;
+   let lo=0,hi=visible.length;
+   while(lo<hi){const mid=(lo+hi)>>1;if(visible[mid].from<=pos)lo=mid+1;else hi=mid;}
+   return visible[Math.max(0,lo-1)]??null;
+  }
+  return {text:markdown,lines:visible,byLine,numbers,at};
+ }
+ return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,disputed,project});
 }

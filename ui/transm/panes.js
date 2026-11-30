@@ -1,5 +1,5 @@
-import {EditorState,StateField,StateEffect} from '@codemirror/state';
-import {EditorView,lineNumbers,Decoration} from '@codemirror/view';
+import {EditorState,StateField,StateEffect,Compartment} from '@codemirror/state';
+import {EditorView,lineNumbers,Decoration,WidgetType} from '@codemirror/view';
 import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
 import {syntaxHighlighting} from '@codemirror/language';
 import {oneDarkHighlightStyle} from '@codemirror/theme-one-dark';
@@ -17,15 +17,36 @@ const focusField=StateField.define({create:()=>Decoration.none,update(value,tr){
  }
  return value;
 },provide:f=>EditorView.decorations.from(f)});
+const setDiff=StateEffect.define();
+class RemovedText extends WidgetType{
+ constructor(text){super();this.text=text;}
+ eq(other){return this.text===other.text;}
+ toDOM(){const el=document.createElement('span');el.className='transm-correction-removed';el.textContent=this.text.replaceAll('\n','↵');el.title='删除：'+this.text;el.setAttribute('aria-label','删除：'+this.text);return el;}
+}
+const diffField=StateField.define({create:()=>Decoration.none,update(value,tr){
+ if(tr.docChanged)value=Decoration.none;
+ for(const e of tr.effects)if(e.is(setDiff)){
+  const marks=e.value.map(m=>m.kind==='added'?Decoration.mark({class:'transm-correction-added'}).range(m.from,m.to):Decoration.widget({widget:new RemovedText(m.text),side:-1}).range(m.pos));
+  value=Decoration.set(marks,true);
+ }
+ return value;
+},provide:f=>EditorView.decorations.from(f)});
 export function mountReadOnly(host,onSelection){
  let syncing=false,disposed=false;
+ const gutter=new Compartment();
  const editor=new EditorView({state:EditorState.create({doc:'',extensions:[
-   EditorState.readOnly.of(true),EditorView.editable.of(false),EditorState.lineSeparator.of('\n'),lineNumbers(),EditorView.lineWrapping,
-   markdown({base:markdownLanguage}),obsidianMarkdown,syntaxHighlighting(oneDarkHighlightStyle,{fallback:true}),obsidianSourceSyntax,obsidianHeadingMarkers,focusField,
+   EditorState.readOnly.of(true),EditorView.editable.of(false),EditorState.lineSeparator.of('\n'),gutter.of(lineNumbers()),EditorView.lineWrapping,
+   markdown({base:markdownLanguage}),obsidianMarkdown,syntaxHighlighting(oneDarkHighlightStyle,{fallback:true}),obsidianSourceSyntax,obsidianHeadingMarkers,focusField,diffField,
    EditorView.updateListener.of(u=>{if(u.selectionSet&&!syncing&&onSelection){const doc=u.state.doc,pos=u.state.selection.main.head;queueMicrotask(()=>{if(!disposed&&editor.state.doc===doc&&editor.state.selection.main.head===pos)onSelection(pos);});}})
  ]}),parent:host});
  function dispatch(spec){syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}}
- return {setText(text){if(editor.state.doc.toString()!==text)dispatch({changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}});},
+ return {setText(text,{numbers,marks}={}){
+   const effects=[];
+   if(numbers!==undefined)effects.push(gutter.reconfigure(lineNumbers({formatNumber:n=>numbers[n-1]===undefined?'':String(numbers[n-1])})));
+   if(marks!==undefined)effects.push(setDiff.of(marks));
+   const changed=editor.state.doc.toString()!==text;
+   if(changed||effects.length)dispatch({...(changed?{changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}}:{}),effects});
+  },
    select(line,scroll=false){const effects=[focus.of(line??null)];if(scroll&&line)effects.push(EditorView.scrollIntoView(line.from,{y:'center'}));dispatch({...(scroll&&line?{selection:{anchor:line.from}}:{}),effects});},
    layout(){editor.requestMeasure();},dispose(){disposed=true;editor.destroy();}};
 }
@@ -56,7 +77,7 @@ export function mountComparisons(host){
   if(actual.some((el,i)=>el.dataset.aiPane!==wanted[i]))for(const id of wanted)host.append(panes.get(id).element);
  }
  sync([]);
- return {sync,show(comparison,line){for(const [id,pane] of panes)pane.editor.setText(id&&comparison&&line?comparison.candidate(id,line.id):'');},
+ return {sync,show(comparison,line){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};pane.editor.setText(display.text,{marks:display.marks});}},
   layout(){for(const pane of panes.values())pane.editor.layout();},
   dispose(){for(const pane of panes.values())pane.editor.dispose();panes.clear();}};
 }
