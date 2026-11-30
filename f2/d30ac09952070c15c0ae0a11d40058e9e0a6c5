@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"d8c9a367f6f94157877c633c3a71d1e7","branch":"refs/heads/experiment/lab-transm","baseline":"f2d30ac09952070c15c0ae0a11d40058e9e0a6c5","event":"START","utc":"2026-11-30T12:17:17.114871+00:00","wp":"WP07E3B","goal":"最终原句源码投影及当前MDLine采用checkbox，按句调用E3A规则，互斥/取消、保留原争议筛选和行号、四色候选；仅当前核验快照内存；不改布局、预览、SQLite、上游或导入协议","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"d8c9a367f6f94157877c633c3a71d1e7","branch":"refs/heads/experiment/lab-transm","baseline":"f2d30ac09952070c15c0ae0a11d40058e9e0a6c5","event":"RUN_START","utc":"2026-11-30T12:19:24.599627+00:00","phase":"wp07e3b-implementation","step":"a2897c160ee449fba44edb8ebe48e31d"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"d8c9a367f6f94157877c633c3a71d1e7","branch":"refs/heads/experiment/lab-transm","baseline":"f2d30ac09952070c15c0ae0a11d40058e9e0a6c5","event":"RUN_EXIT","utc":"2026-11-30T12:19:34.473437+00:00","phase":"wp07e3b-implementation","step":"a2897c160ee449fba44edb8ebe48e31d","exit_code":0}
