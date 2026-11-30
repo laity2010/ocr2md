@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"2bff70d5cfbf477987b3bbde83039245","branch":"refs/heads/experiment/lab-translation","baseline":"acca8dbbf7519f2679300eae8ba309c10cdd7fe2","event":"START","utc":"2026-11-30T08:26:25.385543+00:00","wp":"WP07A2","goal":"修复本州发布器门户卡片更新，只替换自身article或首次添加；保持锁、manifest、其他卡片及Lab不变，验证重复发布和线上门户名称。","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"2bff70d5cfbf477987b3bbde83039245","branch":"refs/heads/experiment/lab-translation","baseline":"acca8dbbf7519f2679300eae8ba309c10cdd7fe2","event":"RUN_START","utc":"2026-11-30T08:27:16.440640+00:00","phase":"wp07a2-card-update","step":"201d1c18c4be4a0d96f140ba9dd6434d"}
