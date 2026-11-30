@@ -21,3 +21,5 @@
 /* Settings is initialized on first selection, not while hidden. */
 #settings-workspace[hidden]{display:none!important}
 .ocr-settings-key-comment{margin:0;color:#a7c080;font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+
+.ocr-settings-scalar-value{box-sizing:border-box;width:100%;min-width:0;background:#272f34;color:inherit;border:1px solid #525c62;border-radius:4px;padding:8px;font:inherit}

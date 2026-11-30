@@ -23,27 +23,30 @@ export function createSettingsModule(container,onStatus=()=>{},directoryPort=nul
   let source=null,grid=null,dockview=null,loadPromise=null,initialPromise=null,slider=null,valueLabel=null,details=null;
   let agHost=null,sourceHost=null,previewHost=null;
   let activeKey=null,invalid=false,locatingFromGrid=false;
-  let renderedSignature=null,savedRootValue='',savedBookValue='',pathInput=null;
+  let renderedSignature=null,savedRootValue='',savedBookValue='',pathInput=null,scalarInput=null;
   function entry(key){const item=definitions.get(key);if(!item)throw Error('Unregistered setting: '+key);return item;}
   function register(definition){
-    const {module,key,category,label,comment,type,control,defaultValue,min,max,step,message,unit}=definition;
+    const {module,key,category,label,comment,type,control,defaultValue,min,max,step,message,unit,options}=definition;
     const numberSetting=type==='number'&&control==='slider'&&
       Number.isFinite(min)&&Number.isFinite(max)&&max>min&&
       Number.isFinite(defaultValue)&&defaultValue>=min&&defaultValue<=max&&
       Number.isFinite(step)&&step>0;
     const readonlySetting=type==='string'&&control==='readonly'&&typeof defaultValue==='string';
+    const textSetting=type==='string'&&control==='text'&&typeof defaultValue==='string'&&defaultValue.length<=2048;
+    const selectSetting=type==='string'&&control==='select'&&Array.isArray(options)&&options.length>0&&
+      options.every(v=>typeof v==='string'&&v)&&new Set(options).size===options.length&&options.includes(defaultValue);
     const directorySetting=type==='path'&&['directory','directory-tree'].includes(control)&&
       typeof defaultValue==='string'&&directoryPort&&
       typeof directoryPort.roots==='function'&&typeof directoryPort.browse==='function';
     if(!module||typeof key!=='string'||!/\w+(?:\.\w+)+$/.test(key)||
        !Array.isArray(category)||category.length!==2||!category.every(v=>typeof v==='string'&&v)||
        !label||(comment!==undefined&&typeof comment!=='string')||message!=='settings.changed'||
-       !(numberSetting||directorySetting||readonlySetting)||(unit!==undefined&&typeof unit!=='string'))
+       !(numberSetting||directorySetting||readonlySetting||textSetting||selectSetting)||(unit!==undefined&&typeof unit!=='string'))
       throw Error('Invalid settings registration');
     if(definitions.has(key))throw Error('Duplicate settings key: '+key);
     if(directorySetting&&!workspaceDirectory)
       workspaceDirectory=createWorkspaceDirectoryModule(directoryPort,onStatus);
-    definitions.set(key,Object.freeze({...definition,category:Object.freeze([...category])}));
+    definitions.set(key,Object.freeze({...definition,category:Object.freeze([...category]),...(selectSetting?{options:Object.freeze([...options])}:{})}));
     // A new module may register after the settings editor is already open.
     // Add its initial record through CMD's undoable text transaction.
     if(source)ensureRegisteredRecords();
@@ -64,7 +67,7 @@ export function createSettingsModule(container,onStatus=()=>{},directoryPort=nul
     return {key:item.key.split('.').at(-1),category1:item.category[0],
       category2:item.category[1],comment,value,
       range:item.type==='path'?{kind:'server-directory'}:
-        item.control==='readonly'?{kind:'readonly'}:{min:item.min,max:item.max,step:item.step}};
+        item.control==='readonly'?{kind:'readonly'}:item.control==='text'?{kind:'text'}:item.control==='select'?{kind:'select',options:[...item.options]}:{min:item.min,max:item.max,step:item.step}};
   }
   function recordFor(key){return records.get(key)||defaultRecord(entry(key));}
   function normaliseDocument(data){
@@ -131,6 +134,10 @@ export function createSettingsModule(container,onStatus=()=>{},directoryPort=nul
       typeof record.category1==='string'&&typeof record.category2==='string'&&
       typeof record.comment==='string'&&record.range?.kind==='readonly'&&
       record.value===item.defaultValue;
+    if(['text','select'].includes(item.control))return record.key===item.key.split('.').at(-1)&&
+      typeof record.category1==='string'&&typeof record.category2==='string'&&typeof record.comment==='string'&&
+      range?.kind===item.control&&typeof record.value==='string'&&record.value.length<=2048&&!/[\x00\r\n]/.test(record.value)&&
+      (item.control==='text'||(Array.isArray(range.options)&&JSON.stringify(range.options)===JSON.stringify(item.options)&&item.options.includes(record.value)));
     if(item.type==='path')return record.key===item.key.split('.').at(-1)&&
       typeof record.category1==='string'&&typeof record.category2==='string'&&
       typeof record.comment==='string'&&range?.kind==='server-directory'&&
@@ -188,7 +195,7 @@ export function createSettingsModule(container,onStatus=()=>{},directoryPort=nul
     }
     const item=entry(activeKey),record=recordFor(activeKey);
     renderedSignature=nextSignature;
-    slider=null;pathInput=null;
+    slider=null;pathInput=null;scalarInput=null;
     previewHost.replaceChildren();
     const pane=document.createElement('section');pane.className='ocr-settings-control';
     const breadcrumb=document.createElement('div');breadcrumb.className='ocr-settings-breadcrumb';
@@ -207,6 +214,18 @@ export function createSettingsModule(container,onStatus=()=>{},directoryPort=nul
       else if(item.control==='directory-tree')pathInput=workspaceDirectory.renderTreeControl(pane,item,record,{get,set});
       else pathInput=workspaceDirectory.renderDirectoryControl(pane,item,record,{get,set});
       previewHost.append(pane);return;
+    }
+    if(['text','select'].includes(item.control)){
+      scalarInput=document.createElement(item.control==='select'?'select':'input');
+      scalarInput.className='ocr-settings-scalar-value';
+      scalarInput.setAttribute('aria-label',item.label);
+      if(item.control==='select')for(const option of item.options)scalarInput.append(new Option(option,option));
+      else{scalarInput.type='text';scalarInput.maxLength=2048;scalarInput.spellcheck=false;}
+      const caption=document.createElement('p');caption.className='ocr-settings-description';caption.textContent=record.comment+' · '+item.key;
+      scalarInput.addEventListener('change',event=>{
+        try{set(item.key,event.currentTarget.value);}catch(error){onStatus(error.message,'warning');syncPreview();}
+      });
+      pane.append(breadcrumb,scalarInput,caption);previewHost.append(pane);syncPreview();return;
     }
     const label=document.createElement('label');label.textContent=rawName;
     label.htmlFor='settings-font-slider';
@@ -235,6 +254,10 @@ export function createSettingsModule(container,onStatus=()=>{},directoryPort=nul
         pathInput.value=String(applied.get(activeKey)??'');
       if(pathInput)pathInput.disabled=invalid||!source;
       return;
+    }
+    if(scalarInput){
+      if(document.activeElement!==scalarInput)scalarInput.value=String(applied.get(activeKey)??entry(activeKey).defaultValue);
+      scalarInput.disabled=invalid||!source;return;
     }
     if(!slider)return;
     const current=applied.get(activeKey);

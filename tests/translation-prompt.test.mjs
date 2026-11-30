@@ -1,7 +1,6 @@
-import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createPromptStorage,DEFAULT_PROMPT,PROMPT_KEY,createPromptParameters,copyPromptText,loadDriveHandoff} from '../ui/translation/prompt-document.js';
+import {createPromptStorage,DEFAULT_PROMPT,PROMPT_KEY,createPromptParameters,copyPromptText} from '../ui/translation/prompt-document.js';
 const memory=()=>{const m=new Map();return {getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,v)};};
 test('default contract and explicit local save preserve exact text',()=>{
  const storage=memory(),port=createPromptStorage(storage),first=port.read();
@@ -49,19 +48,19 @@ test('copy full live prompt exactly; missing or rejected clipboard fails explici
 });
 
 
-test('Drive handoff is verified and task-scoped; no Mac path or stale Drive links in copied parameters',async()=>{
+test('Drive exchange comes only from global settings, with task identity from current export and honest unverified status',()=>{
  const a={text:JSON.stringify({schema:'ocr2md-trans/v1',task_id:'A',source_sha256:'S',sentence_sha256:'Q',target_language:'zh-CN'}),count:7};
- const digest=t=>createHash('sha256').update(t).digest('hex');
- const v={schema:'ocr2md-drive-handoff/v1',task_id:'A',input_sha256:digest(a.text),input_json:'https://drive.google.com/file/d/testInput/view?usp=drivesdk',output_directory:'https://drive.google.com/drive/folders/testParent'};
- const io=value=>({readFile:async(path,name)=>{assert.equal(path,'/books/A');assert.equal(name,'trans/drive-handoff.json');const text=JSON.stringify(value);const data=Buffer.from(text);return {path:name,size:data.length,sha256:digest(text),contentBase64:data.toString('base64')};}});
- const handoff=await loadDriveHandoff(a,'/books/A',io(v));assert(handoff);
- const current=createPromptParameters({...a,driveHandoff:handoff},'/books/A',false);
- assert(current.includes(v.input_json));assert(current.includes(v.output_directory));assert(current.includes('result_filename: "AI_ID.json"'));assert(current.includes('Google Drive'));assert(!current.includes('/books/A/trans'));assert(!current.includes('尚未核验'));
- assert.equal(createPromptParameters({...a,driveHandoff:handoff},'/books/A',true),current);
- assert.equal(await loadDriveHandoff(a,'/books/A',io({...v,task_id:'B'})),null);
- assert.equal(await loadDriveHandoff(a,'/books/A',io({...v,input_sha256:'wrong'})),null);
- assert.equal(await loadDriveHandoff(a,'/books/A',io({...v,input_json:'https://bad.example/file'})),null);
- assert.equal(await loadDriveHandoff(a,'/books/A',{readFile:async()=>{throw Error('missing');}}),null);
- assert(!createPromptParameters({...a,text:a.text.replace('"A"','"B"'),driveHandoff:handoff},'/books/B').includes(v.input_json));
+ const exchange={mode:'Google Drive',input:'https://drive.google.com/file/d/testInput/view?usp=drivesdk',directory:'https://drive.google.com/drive/folders/testParent?usp=sharing'};
+ const current=createPromptParameters({...a,exchange},'/books/A',false);
+ assert(current.includes(exchange.input));assert(current.includes(exchange.directory));assert(current.includes('result_filename: "AI_ID.json"'));assert(current.includes('Google Drive'));assert(!current.includes('/books/A/trans'));assert(current.includes('尚未核验 Drive 文件内容'));
+ assert.equal(createPromptParameters({...a,exchange},'/books/A',true),current);
+ const next=createPromptParameters({...a,exchange,text:a.text.replace('"A"','"B"')},'/books/B');
+ assert(next.includes(exchange.input));assert(next.includes('task_id: "B"'));assert(!next.includes('task_id: "A"'));
+ for(const bad of [{input:''},{directory:''},{input:'https://evil.example/file/d/test/view'},{input:'https://drive.google.com@evil.example/file/d/test/view'},{directory:'https://drive.google.com/file/d/test/view'}]){
+   const blocked=createPromptParameters({...a,exchange:{...exchange,...bad}},'/books/A');
+   assert(blocked.includes('不可执行'));assert(!blocked.includes('input_json:'));assert(!blocked.includes('output_directory:'));assert(!blocked.includes('result_json:'));
+ }
+ assert(createPromptParameters({...a,exchange:{...exchange,mode:'本机'}},'/books/A').includes('/books/A/trans/sentences.json'));
+ assert(!createPromptParameters({...a,driveHandoff:{input_json:exchange.input,output_directory:exchange.directory,task_id:'A'}},'/books/A').includes(exchange.input));
  assert(DEFAULT_PROMPT.includes('output_directory'));assert(DEFAULT_PROMPT.includes('results'));assert(DEFAULT_PROMPT.includes('不得读取或参考其他 AI'));
 });

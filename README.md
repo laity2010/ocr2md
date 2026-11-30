@@ -86,9 +86,9 @@ Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码
 
 翻译 Prompt 工具栏在 Undo/Redo 旁提供「复制」，仅 Prompt 模式显示。用户点击时从当前 CM6 getText 读取完整正文（包括未保存编辑）与自动参数，调用当前浏览器 Clipboard API writeText；成功/失败走全局状态栏，等待期间禁止重复点击。复制不保存草稿、不修改历史、不访问服务器或 SQL。剪贴板不可用或权限拒绝时明确失败，不冒称复制成功。直接测试与 Chromium/iPad-WebKit 浏览器测试在 Clipboard API 边界校验完整文本、拒绝、切换目录和历史，不覆盖实际宿主剪贴板；物理设备权限由用户实际验收。
 
-## WP05A6 · Google Drive 任务级交接 Prompt
+## WP05A7 · Google Drive 交接归入全局设置（替代 WP05A6）
 
-已授权工作目录可选配置 trans/drive-handoff.json（schema: ocr2md-drive-handoff/v1, task_id, input_sha256, input_json, output_directory），由现有 F02 read 端口只读获取；与当前导出任务 ID 及精确 UTF-8 摘要一致且链接格式正确才装配为 artifact.driveHandoff，不进入 JSON 导出内容或 SQLite。匹配时 Prompt 文末 input_json 是 Google Drive 文件链接，output_directory 是原父目录，result_filename 为 AI_ID.json；明确不连接 Mac/AgentDock，领取与交付走 Drive，任务参数优先于旧正文中的交接方式。无配置、无效或不匹配时不串用 Drive 链接，仍保留本机交接。新版默认正文兼容两种渠道、明确既有结果 JSON 结构；原样旧默认稿显示新版，其他自定义草稿不覆盖。复制仍为当前完整 CM6 文本。用户任务链接只存在授权资料目录的配置文件，不进入 Git 或静态发布；不自动上传、不修改 Drive 权限，不声称外部 AI 已获授权。直接与双浏览器测试验证匹配、拒绝、复制与切换。JSON 导出仍写本机原路径。
+使用校译州既有 Settings / CMD JSON / Frame settings IO，新增校译交接分类：translation.handoffMode（本机 / Google Drive，默认本机）、translation.driveInput（输入文件链接）、translation.driveDirectory（原交付目录链接），后两项默认空。州内 Settings 复用现有注册、CM6 标量事务、消息、Undo/Redo、显式保存及浏览器独立存储，增加 text/select 控件，不修改其他州或联邦公共组件。无额外配置文件或 SQL 表。Prompt 从全局设置取交接方式和链接，从当前译句表生成任务身份、摘要、句数、语言；不向导出 JSON 添加设置字段。Drive 模式未填写合法文件和目录链接时明确不可执行，不回退本机；链接由用户指定，换任务须自行核对或更新，Prompt 明确要求执行者核对 task_id 及摘要，不声称 Drive 内容已验证。保留本机导出、Prompt 正文/复制/历史及结果协议。已有 drive-handoff.json 不再读取、写入、迁移或作为依赖，遗留用户文件不擅自删除。既有文件导出、SQLite、结果和 Drive 权限不变。不同设备/浏览器沿用各自已有设置，需自行设置链接；不硬编码用户文件地址。直接测试与 Chromium/iPad-WebKit 验证全局设置控件、保存、刷新、模式切换、当前任务、无额外文件读取。
 
 ## 已确定的后续执行边界（尚未实现）
 

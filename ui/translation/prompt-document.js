@@ -1,6 +1,5 @@
 /** WP04 browser-local draft only. WP05 owns trans export. */
 import {inputJSONPath} from './export-json.js';
-import {sha256} from './original-sentences.js';
 export const PROMPT_KEY='ocr2md.lab-translation.prompt.md.v1';
 const LEGACY_DEFAULT_PROMPT=`# OCR2MD · 独立校译任务书 V1
 
@@ -43,23 +42,14 @@ export function createPromptStorage(storage){
 }
 
 
-/** Read the optional task handoff through the existing authorized F02 port.
- * No user links in shared releases or in exported JSON bytes. */
-export async function loadDriveHandoff(artifact,workspace,io){
-  if(!artifact||!workspace)return null;
+/** A Drive URL is user-supplied configuration, not proof of file identity. */
+function driveURL(value,kind){
+  if(typeof value!=='string'||value.length>2048)return null;
   try{
-    const file=await io.readFile(workspace,'trans/drive-handoff.json');
-    if(file.path!=='trans/drive-handoff.json'||typeof file.contentBase64!=='string'||file.contentBase64.length>16384)return null;
-    const bytes=Uint8Array.from(atob(file.contentBase64),c=>c.charCodeAt(0));
-    const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-    if(bytes.length!==file.size||await sha256(text)!==file.sha256)return null;
-    const value=JSON.parse(text),task=JSON.parse(artifact.text);
-    if(value.schema!=='ocr2md-drive-handoff/v1'||value.task_id!==task.task_id||
-       value.input_sha256!==await sha256(artifact.text)||
-       typeof value.input_json!=='string'||typeof value.output_directory!=='string'||
-       !/^https:\/\/drive\.google\.com\/file\/d\/[A-Za-z0-9_-]+\/view(?:\?usp=drivesdk)?$/.test(value.input_json)||
-       !/^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]+$/.test(value.output_directory))return null;
-    return Object.freeze({input_json:value.input_json,output_directory:value.output_directory,task_id:value.task_id});
+    const link=new URL(value.trim());
+    if(link.origin!=='https://drive.google.com'||link.username||link.password||link.hash)return null;
+    const pattern=kind==='file'?/^\/file\/d\/[A-Za-z0-9_-]+\/view\/?$/:/^\/drive\/folders\/[A-Za-z0-9_-]+\/?$/;
+    return pattern.test(link.pathname)?link.href:null;
   }catch{return null;}
 }
 
@@ -70,9 +60,15 @@ export function createPromptParameters(artifact,workspace,exportVerified=false){
   if(!artifact||!workspace)return head+'- 状态：尚无有效译句表，不能执行校译任务。\n';
   const task=JSON.parse(artifact.text);
   const directory=workspace.replace(/\/+$/,'')+'/trans';
-  const handoff=artifact.driveHandoff?.task_id===task.task_id?artifact.driveHandoff:null;
+  const drive=artifact.exchange?.mode==='Google Drive';
+  const input=driveURL(artifact.exchange?.input,'file'),output=driveURL(artifact.exchange?.directory,'folder');
+  const driveFields=drive?(input&&output?{
+    handoff:'Google Drive（仅使用下列 Drive 链接，不连接 Mac/AgentDock；本参数优先于旧版正文中的交接方式）',
+    input_json:input,input_status:'链接来自全局设置，尚未核验 Drive 文件内容；执行前必须核对任务身份及摘要，若不一致则停止，不得校译或交付。',
+    output_directory:output,result_filename:'AI_ID.json'
+  }:{handoff:'Google Drive',input_status:'不可执行：请先在全局设置填写有效的 Google Drive 输入文件链接及交付目录链接。不得领取或交付。'}):null;
   const fields={
-    ...(handoff?{handoff:'Google Drive（仅使用下列 Drive 链接，不连接 Mac/AgentDock；本参数优先于旧版正文中的交接方式）',input_json:handoff.input_json,input_status:'登记时已核对 Drive JSON 与本地任务字节一致；执行前仍须读取完整文件核对任务身份。',output_directory:handoff.output_directory,result_filename:'AI_ID.json'}:{
+    ...(drive?driveFields:{
     input_json:inputJSONPath(workspace),
     input_status:exportVerified?'本次导出已写入或复用，并回读验证一致；执行前仍核对 task_id。':'尚未核验当前文件；请先在 JSON 窗点击「导出 JSON」，直接保存至 input_json。',result_json:directory+'/AI_ID.json'}),
     target_language:task.target_language,
