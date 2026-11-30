@@ -54,7 +54,7 @@ try{
      return r.fulfill({json:result});
    });
    await page.goto(HOST,{waitUntil:'domcontentloaded'});
-   const settings=page.locator('#settings-workspace'),workspace=page.locator('#workspace'),grid=workspace.locator('.ocr-outline-grid'),modal=page.locator('#translation-transm-actions-dialog');
+   const settings=page.locator('#settings-workspace'),workspace=page.locator('#workspace'),modal=page.locator('#translation-transm-actions-dialog');
    const nav=scope=>scope.locator('.ocr-source-file-select');
    const option=scope=>nav(scope).locator('optgroup[label="transm"] option[value="transm"]');
    const waitStatus=text=>page.waitForFunction(text=>document.querySelector('#status')?.textContent.includes(text),text).catch(async e=>{console.log('STATUS_DIAGNOSTIC',text,await page.locator('#status').textContent(),errors);throw e;});
@@ -74,22 +74,14 @@ try{
      const count=three?4:3,ids=three?['gemini','gpt','muse']:['gpt','muse'];
      await waitStatus('✓ 翻译表 · '+count+' 条');
      await workspace.waitFor({state:'visible'});
-     await page.waitForFunction(()=>document.querySelector('#workspace .ocr-ag-module-select')?.value==='transm');
      assert.equal(await nav(workspace).inputValue(),'transm');
-     assert.equal(await workspace.locator('.ocr-ag-module-select').inputValue(),'transm');
-     await page.waitForFunction(count=>new Set([...document.querySelectorAll('#workspace .ag-row[row-id]')].map(n=>n.getAttribute('row-id'))).size===count,count);
-     await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=72);
-     const cells=grid.locator('.ag-cell[col-id="AI_ID"]');await cells.first().waitFor({state:'visible'});
-     await page.waitForFunction(count=>document.querySelectorAll('#workspace .ag-cell[col-id="AI_ID"]').length===count,count);
-     assert.deepEqual((await cells.allTextContents()).sort(),['gpt',...ids].sort());
-     await cells.filter({hasText:'muse'}).click();
-     await page.waitForFunction(()=>document.querySelector('#workspace .ag-row-selected [col-id="AI_ID"]')?.textContent==='muse');
+     assert.equal(await workspace.locator('.ocr-outline-pane,.ocr-ag-toolbar,.ag-root-wrapper').count(),0);
      const all=workspace.getByRole('checkbox',{name:'全部',exact:true});
      assert.equal(await all.isChecked(),false);assert.equal(await all.isDisabled(),false);
      assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Heding! abc?','']);
      const gutter=()=>workspace.locator('#editor .cm-lineNumbers .cm-gutterElement').evaluateAll(nodes=>nodes.filter(n=>n.style.visibility!=='hidden').map(n=>n.textContent).filter(Boolean));
      assert.deepEqual(await gutter(),['2']);
-     assert.equal(await workspace.locator('.dv-content-container').count(),4);
+     assert.equal(await workspace.locator('.dv-content-container').count(),3);
      assert.deepEqual(await workspace.locator('[data-ai-pane]').evaluateAll(nodes=>nodes.map(n=>n.dataset.aiPane).sort()),ids);
      assert.equal(await workspace.locator('.ocr-detached-pdf-pane,.ocr-preview-pdf-host').count(),0);
      const preview=workspace.locator('#transm-md-preview');
@@ -105,15 +97,24 @@ try{
 
      const layout=await workspace.evaluate(el=>{
        const rect=s=>el.querySelector(s).getBoundingClientRect().toJSON();
-       return {source:rect('#editor'),preview:rect('.transm-md-pane'),grid:rect('.ocr-outline-pane'),ai:[...el.querySelectorAll('[data-ai-pane]')].map(n=>n.getBoundingClientRect().toJSON()),width:el.clientWidth,height:el.clientHeight};
+       return {source:rect('#editor'),preview:rect('.transm-md-pane'),ai:[...el.querySelectorAll('[data-ai-pane]')].map(n=>n.getBoundingClientRect().toJSON()),width:el.clientWidth,height:el.clientHeight};
      });
-     assert(Math.abs(layout.source.x-layout.grid.x)<6,JSON.stringify(layout));
      assert(Math.abs(layout.source.x-layout.preview.x)<6,JSON.stringify(layout));
-     assert(layout.preview.y>=layout.source.bottom-4&&layout.grid.y>=layout.preview.bottom-4,JSON.stringify(layout));
+     assert(layout.preview.y>=layout.source.bottom-4,JSON.stringify(layout));
+     assert(Math.abs(layout.preview.height/layout.height-.5)<.10,JSON.stringify(layout));
+     assert(Math.abs(layout.preview.bottom-layout.height-layout.ai[0].y)<12,JSON.stringify(layout));
      assert(layout.preview.height>60,JSON.stringify(layout));
      assert(layout.ai.every(r=>r.right<=layout.source.x+3),JSON.stringify(layout));
      assert(Math.abs(layout.source.width/layout.width-.4)<.075,JSON.stringify(layout));
      assert(Math.max(...layout.ai.map(r=>r.height))-Math.min(...layout.ai.map(r=>r.height))<20,JSON.stringify(layout));
+     if(three){
+       const vp=page.viewportSize();
+       await page.setViewportSize({width:vp.width+100,height:vp.height-80});
+       const filled=()=>{const root=document.querySelector('#workspace'),p=root.querySelector('.transm-md-pane').getBoundingClientRect(),r=root.getBoundingClientRect();return Math.abs(p.bottom-r.bottom)<12&&Math.abs(p.width/r.width-.4)<.075&&Math.abs(p.height/r.height-.5)<.10;};
+       await page.waitForFunction(filled);
+       await page.setViewportSize(vp);
+       await page.waitForFunction(filled);
+     }
      for(const id of ids){
        const pane=workspace.locator('[data-ai-pane="'+id+'"]');
        const marks=(kind,state)=>pane.locator('.cm-content .transm-correction-'+kind+'.transm-correction-'+state);
@@ -148,7 +149,7 @@ try{
      await workspace.locator('#editor .cm-line').nth(2).click();
      await page.waitForFunction(()=>document.querySelector('[aria-label="采用 gpt"]').disabled);
      assert.equal(await choose('muse').isChecked(),false);
-     await cells.filter({hasText:'muse'}).click();
+     await workspace.locator('#editor .cm-line').nth(1).click();
      await page.waitForFunction(()=>document.querySelector('[aria-label="采用 muse"]').checked);
      await choose('muse').uncheck();
      assert.deepEqual(await sourceText(),['# Intro','Heding! abc?','Second line.','']);
@@ -168,7 +169,7 @@ try{
      await workspace.locator('#editor .cm-line').nth(2).click();
      await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-content')].every(el=>el.textContent.includes('缺失句')));
      assert.equal(await workspace.locator('[data-ai-pane] .cm-content .transm-correction-added,[data-ai-pane] .cm-content .transm-correction-removed').count(),0);
-     await cells.filter({hasText:'muse'}).click();
+     await preview.locator('p').click();
      await page.waitForFunction(()=>document.querySelector('[data-ai-pane="gpt"] .cm-content .transm-correction-added.transm-correction-agreed')?.textContent==='a');
      await all.uncheck();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===2);

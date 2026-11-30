@@ -61,3 +61,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E3CR · 最终原句 MD 预览
 
 从已验收 f324d7a3 独立实现，失败 WP07E3C（86c82ea4）仅作负面证据。固定 Dockview 四组：左 AI，右源码 / MD 预览 / AG 上下排列，保留左右 60/40，右默认 40/30/30，可拖分隔线。预览资源完整实现 layout / dispose，空工作台及 Settings 隐藏状态同样可调用。复用已有 renderMarkdown、Obsidian 样式、Frame 字号，直接接收源码窗的同一 projectFinal 投影；不另建文本权威、不恢复 PDF、不改 SQLite 或仲裁。采用、取消和全部筛选时重新渲染变化后的 Markdown，相同文本不重复渲染。previewLocations 使用投影物理行映射到 MDLine；源码与 AG 焦点高亮最小相交块，点击渲染块定位首个 MDLine，链接及原生控件除外。按块定位，不等同逐字符或连续滚动联动；过滤视图原样解析，不引入隐藏上下文。先验空 Frame 双浏览器，再验实际加载与采用、筛选和预览双向定位。
+
+## WP07E3DR · 撤除校译 AG 窗
+
+从已验收 624a8097 独立重建；WP07E3D 失败候选 72aa5520 仅作负面证据（iPad-WebKit 刷新时窗口仍为100px）。校译工作台只有三个固定 Dockview 组：左 AI 比较、右上最终原句、右下 MD 预览，左右默认60/40、右上下50/50，分隔线可调。撤除工作台专属 AG 装配、列、定位及 DOM，不保留隐藏网格；全局设置 AG 及其注册独立保留。导航、导入、记录统计、旧指纹处理、源码/预览定位、仲裁与筛选、SQLite及所有上游均不改变。setTransmRows 保留接口，UI只消费同一核验 comparison。校译工作区采用单一容器尺寸驱动：Dockview disableAutoResizing，ResizeObserver 读取实时可见容器大小，忽略隐藏/零尺寸；显示先于数据装配，首次有效尺寸设定分组比例，后续尺寸变化不重置拖动比例；释放时断开 observer。保留上一失败版的即时几何断言，新增真实 viewport 调整/恢复；设置、导入、刷新恢复及两/三 AI 回归必须通过双浏览器。
