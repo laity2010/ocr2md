@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"1cd74d8caf454bac898715f045531dc4","branch":"refs/heads/experiment/lab-transm","baseline":"49ebd5f0ea4bee74387c4d9398a27d605aaf919f","event":"START","utc":"2026-11-30T09:43:47.171686+00:00","wp":"WP07E1","goal":"复刻分句州c95b739的Dockview左右分组及尺寸，动态AI比较窗、原文和AG当前MDLine定位；撤除PDF和预览，原transm导入保留；同快照只读原句，禁止新增仲裁、筛选和写入。","retrospective":false}
