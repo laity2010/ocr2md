@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/heads/experiment/lab-transm","baseline":"624a8097d204c865152038c841735b2df32a7bf2","event":"START","utc":"2026-11-30T12:51:00.727534+00:00","wp":"WP07E3D","goal":"撤除校译工作台AG窗及专属网格装配；左AI右源码/MD预览，上下可调默认50/50；保留设置AG、导航、状态统计、导入、仲裁和SQLite；双浏览器验收","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/heads/experiment/lab-transm","baseline":"624a8097d204c865152038c841735b2df32a7bf2","event":"RUN_START","utc":"2026-11-30T12:52:12.137841+00:00","phase":"wp07e3d-implementation","step":"66ec67749d4a4b9381cd785e31b6aebd"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/heads/experiment/lab-transm","baseline":"624a8097d204c865152038c841735b2df32a7bf2","event":"RUN_EXIT","utc":"2026-11-30T12:52:24.324375+00:00","phase":"wp07e3d-implementation","step":"66ec67749d4a4b9381cd785e31b6aebd","exit_code":0}
