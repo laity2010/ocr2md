@@ -8,7 +8,7 @@
 
 ## WP04F1 · 单一译句表、统一 SQL 初始化及回填
 
-本州唯一业务表为 `translation`（位于授权书籍的 `ocr2md.v2.sqlite`）；上游 Sentence 州仅为只读输入，不提供独立原句表界面或缓存会话。目录验证后 SQL 组标题打开「SQL · 数据操作」；仅在缺表或可补全旧表时允许用户显式初始化，成功后 SQL 组增加唯一「译句表」并自动进入。已有表通过独立 GET 只读加载，不重新识别。原 AG、源码、MD 预览、Prompt 位置不变。未绑定不显示 SQL 组；失败或换目录清空旧数据和导航，迟到响应不能覆盖新目录。原句 GET 是初始化与只读加载内部的短暂校验输入，不持有第二份业务快照。CM6/MD 阅读直接从译句表 raw 拼接、protected 淡化。
+WP04F1 译句预处理业务表为 `translation`（位于授权书籍的 `ocr2md.v2.sqlite`）；上游 Sentence 州仅为只读输入，不提供独立原句表界面或缓存会话。目录验证后 SQL 组标题打开「SQL · 数据操作」；仅在缺表或可补全旧表时允许用户显式初始化，成功后 SQL 组增加唯一「译句表」并自动进入。已有表通过独立 GET 只读加载，不重新识别。原 AG、源码、MD 预览、Prompt 位置不变。未绑定不显示 SQL 组；失败或换目录清空旧数据和导航，迟到响应不能覆盖新目录。原句 GET 是初始化与只读加载内部的短暂校验输入，不持有第二份业务快照。CM6/MD 阅读直接从译句表 raw 拼接、protected 淡化。
 
 字段：source_line（MDLine）、sentence_index（联合主键）、raw（完整原句）、type、level（继承上游）、text（待校译文本）、protected（唯一回填清单，JSON 有序非重叠半开 UTF-16 区间 `{from,to,kind,text}`）、translatable（0/1），policy/source_line_hash/source_document_hash/sentence_sha256（来源及识别身份）。不重复保存 fill_list。占位符按本句 protected 的序号生成 ⟦P0⟧、⟦P1⟧…；若 RAW 含该前缀，逐次在 P 后加下划线直到无碰撞。每句作用域独立。全文保留所有句，包括整句不可翻译、空行、末尾 LF；整句不可译的 text 仍为完整保护占位符序列。回填一次扫描，拒绝未知、重复、缺失、畸形占位符。初始化强制校验每条 text 为规范模板、回填与 raw 逐字符一致、全书回填 SHA 等于上游 source_document_hash；浏览器独立重算模板和回填，并逐行核对上游瞬时快照，未通过则不进入界面。
 
@@ -93,7 +93,7 @@ Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码
 ## 已确定的后续执行边界（尚未实现）
 
 - WP05 后续：指定目标语言；在书籍工作目录 trans/ 导出 prompt.md（sentences.json 已由 WP05A4 实现）。整 MDLine 作为 AI 上下文、按既定句序输出；保护元素、来源/分句摘要、任务身份验证及无损回填。外部 AI 经 Google Drive 领取同一输入和提示词，只写自己的 AI_ID.json，逐句返回 corrected（拼写/OCR 校正，不润色）和 translated（基于校正后原文的指定语言译文），不得跨句移位或改动保护元素。文件生成和更新不得覆盖已有外部结果；具体冲突策略待该航点确认。
-- 后续独立航点：验证导入多 AI 结果、保留所有译文、仅对校正分歧仲裁；未校正/未翻译如实标记，基于未采用校正的译文标明来源差异。最终按原句身份生成一份校正原文、多份译文的句级交叉互译文档，原句与上游始终不变。尚未确定最终校译存储 schema，不提前建额外表。
+- 后续独立航点：验证导入多 AI 结果、保留所有译文、仅对校正分歧仲裁；未校正/未翻译如实标记，基于未采用校正的译文标明来源差异。最终按原句身份生成一份校正原文、多份译文的句级交叉互译文档，原句与上游始终不变。WP06A 已定义独立 transm 结果表，后续界面、仲裁仍未实现。
 
 ## 构建与验收
 
@@ -106,3 +106,18 @@ Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码
 ## WP05A10 · Prompt 模板与 GD 参数纠偏
 
 固定输出 handoff、input_json、output_directory、result_filename、input_status。输入和交付链接独立校验：有效值保留，缺失或无效值显示空字符串；任一缺项明确不可执行，不回退本机；无有效译句表时不保留旧任务身份或旧链接。默认正文明确 input_status 不可执行时禁止领取、校译、交付。只迁移 Git 中已知的 WP04/WP05A3/WP05A6–A7/WP05A9 默认正文（比较时统一 CRLF 和末尾换行），自定义正文和持久化原记录不被隐式覆盖。保持 Settings、导出 JSON、SQL、任务身份协议及联邦门禁不变。直接测试和 --drive-only 双浏览器专项验收。
+
+
+## WP06A · transm 校译结果数据底座
+
+与 translation 同一授权书籍的 ocr2md.v2.sqlite，独立结果权威 transm；不改变 translation / sentence 或任何原文、文件。复用 translation.read_saved 与公开 Sentence 快照；无有效当前译句表时拒绝，旧表刷新仍遵循原保护策略（本航点不实现过期译句表重建）。transm 主键为 source_line、sentence_index、fingerprint、AI_ID、target_language；数据为 corrected、translated（保留占位符）、task_id、result_sha256。指纹 SHA-256 按同一 MDLine 全部 RAW、句序、text、protected、type、level、policy、translatable 及句内索引计算；不纳入整篇摘要，未变化的同位置 MDLine 可复用。移动到不同 source_line 不自动猜测映射。旧指纹留存，不冒充当前结果。
+
+读取固定 trans/sentences.json，与当前确定性任务 JSON 全字段匹配；仅扫描同目录普通 AI_ID.json（不追随符号/硬链接），单文件沿用 F02 8 MiB，最多 100 个答卷、累计 64 MiB；列表截断拒绝。逐文件核对任务五字段、AI_ID 与文件名、句身份与重复、占位符及非空结果；允许真实部分覆盖，单文件中任一记录非法则整文件拒绝并报告，其他合法文件可导入。旧任务答卷一律不猜配，须交付匹配当前任务的文件；不会覆盖或搬移任何文件。增量只插入缺失/新指纹或补齐缺失结果；同指纹完整结果跳过。全量允许显式更新同指纹结果，但保留未出现在本轮答卷的已有结果及旧指纹历史。无有效动作不创建表。预检只读，确认事务内重算预检摘要，变化拒绝；仅允许本表写入、回读验证再提交。禁止未知表结构或触发器。
+
+| API | 请求与返回 | 直接验收 |
+|---|---|---|
+| POST transm/preview | workspace、mode(full/incremental)；文件级状态、inserted/updated/skipped/changed_fingerprint、plan_sha256 | tests/test_transm.py |
+| POST transm/import | 同上加 plan_sha256；事务确认、导入统计 | 同上 |
+| GET transm/load?workspace=... | missing/ready、当前 rows、历史 stale_rows、task_id；只读且不扫描答卷 | 同上 |
+
+WP06A 仅数据底座，不新增导航或 AG；WP06B/C/D 分别为导入弹窗、翻译表 View 与校正仲裁。所有写入测试只在临时隔离 SQLite/目录进行。实际用户目录不自动导入。

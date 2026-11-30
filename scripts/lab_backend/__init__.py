@@ -232,6 +232,33 @@ def handle(handler,operation,parsed,common):
     def respond(code,obj):handler.respond(code,json.dumps(obj,ensure_ascii=False),'application/json; charset=utf-8')
     try:
         if common is None:raise TranslationError(503,'Frame 授权服务不可用')
+        if operation in ('transm/load','transm/preview','transm/import'):
+            from .transm import load_results,import_results
+            cookie=handler.headers.get('Cookie','')
+            if operation=='transm/load':
+                if handler.command!='GET':raise TranslationError(405,'翻译表加载仅允许 GET')
+                args=parse_qs(parsed.query,keep_blank_values=True)
+                if set(args)!={'workspace'} or len(args['workspace'])!=1:raise TranslationError(422,'翻译表加载参数错误')
+                folder=common.checked_workspace(args['workspace'][0],common.authorized_roots(cookie))
+                respond(200,load_results(folder,lambda:public_snapshot(folder,cookie)))
+                return
+            if handler.command!='POST':raise TranslationError(405,'校译导入预检及执行仅允许 POST')
+            if handler.headers.get('Origin') not in common.ALLOWED_ORIGINS:raise TranslationError(403,'拒绝未授权来源')
+            if handler.headers.get('Transfer-Encoding'):raise TranslationError(400,'不支持 chunked')
+            try:size=int(handler.headers.get('Content-Length','-1'))
+            except ValueError:size=-1
+            if not 2<=size<=8192:raise TranslationError(413,'请求体超限')
+            raw=handler.rfile.read(size)
+            if len(raw)!=size:raise TranslationError(400,'请求体不完整')
+            p=json.loads(raw)
+            fields={'workspace','mode'}|({'plan_sha256'} if operation=='transm/import' else set())
+            if not isinstance(p,dict) or set(p)!=fields or p['mode'] not in ('full','incremental'):
+                raise TranslationError(422,'校译导入请求字段错误')
+            if operation=='transm/import' and (not isinstance(p['plan_sha256'],str) or not DIGEST.fullmatch(p['plan_sha256'])):
+                raise TranslationError(422,'导入预检摘要错误')
+            folder=common.checked_workspace(p['workspace'],common.authorized_roots(cookie))
+            respond(200,import_results(folder,lambda:public_snapshot(folder,cookie),common,p['mode'],p.get('plan_sha256')))
+            return
         if operation=='translation/load':
             if handler.command!='GET':raise TranslationError(405,'译句加载仅允许 GET')
             args=parse_qs(parsed.query,keep_blank_values=True)

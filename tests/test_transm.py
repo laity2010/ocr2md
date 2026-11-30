@@ -1,0 +1,182 @@
+"""Real SQLite and authorized directory fixtures for WP06A."""
+import copy
+import io
+import json
+import sqlite3
+import sys
+import tempfile
+import types
+import unittest
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit, urlencode
+
+from test_translation_preparation import ROOT, runtime, snapshot, whole_plans, plan
+from translation_test_backend import transm
+
+sys.path.insert(0,str(ROOT.parent/'lab-frame/scripts'))
+import frame_workspace_io as common
+
+class TransmTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        self.folder=Path(self.tmp.name);self.path=self.folder/runtime.DB_NAME
+        self.trans=self.folder/'trans';self.trans.mkdir()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('CREATE TABLE sentence(id INTEGER, raw TEXT)')
+            db.execute("INSERT INTO sentence VALUES(1,'UPSTREAM KEEP')")
+            db.commit()
+        self.install_source('Alpha $x$ words. Another sentence.\nSecond line.\n')
+    def install_source(self,md,replace=False):
+        plans=whole_plans(md)
+        if md.startswith('Alpha'):
+            plans[0]=plan([md.index('.')+1],'agreed')
+        self.snap=snapshot(md,plans=plans)
+        if replace:
+            # Only in the temporary test fixture: simulate a future authorised
+            # upstream/translation refresh. Production WP06A never does this.
+            with closing(sqlite3.connect(self.path)) as db:
+                db.execute('DROP TABLE translation');db.commit()
+        runtime.initialize(self.folder,self.snap['source_document_hash'],self.snap['sentence_sha256'],lambda:self.snap)
+        self.table=runtime.read_saved(self.folder,lambda:self.snap)
+        (self.trans/'sentences.json').write_bytes(runtime.input_bytes(self.table))
+        self.task=json.loads((self.trans/'sentences.json').read_bytes())
+        self.index=transm.source_index(self.table)
+    def answer(self,ai,keys=None,suffix=''):
+        keys=list(self.index) if keys is None else keys
+        data={k:self.task[k] for k in ('schema','task_id','source_sha256','sentence_sha256','target_language')}
+        data.update(AI_ID=ai,results=[{'source_line':k[0],'sentence_index':k[1],
+            'corrected':self.index[k][0]['text'],'translated':self.index[k][0]['text']+suffix} for k in keys])
+        return data
+    def put(self,ai,data=None):
+        (self.trans/(ai+'.json')).write_text(json.dumps(data if data is not None else self.answer(ai),ensure_ascii=False),encoding='utf-8')
+    def preview(self,mode='incremental'):
+        return transm.import_results(self.folder,lambda:self.snap,common,mode)
+    def apply(self,mode='incremental',preview=None):
+        p=preview or self.preview(mode)
+        return transm.import_results(self.folder,lambda:self.snap,common,mode,p['plan_sha256'])
+    def load(self):
+        return transm.load_results(self.folder,lambda:self.snap)
+    def upstream(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute('SELECT * FROM sentence').fetchall(),db.execute('SELECT * FROM translation ORDER BY source_line,sentence_index').fetchall()
+    def test_preview_and_incremental_full_and_no_file_deletion(self):
+        self.assertEqual(self.load()['state'],'missing')
+        before=self.path.read_bytes();source=self.upstream()
+        self.assertEqual(self.preview()['inserted'],0)
+        self.assertEqual(self.apply()['table_exists'],False)
+        self.assertEqual(self.path.read_bytes(),before)
+        first=list(self.index)[0]
+        self.put('gpt',self.answer('gpt',[first]))
+        self.put('muse')
+        files={p.name:p.read_bytes() for p in self.trans.iterdir()}
+        p=self.preview();self.assertEqual(p['inserted'],len(self.index)+1)
+        self.assertEqual(self.path.read_bytes(),before)
+        a=self.apply(preview=p);self.assertEqual(a['state'],'imported')
+        self.assertEqual(len(self.load()['rows']),len(self.index)+1)
+        self.assertEqual(self.upstream(),source)
+        self.assertEqual({p.name:p.read_bytes() for p in self.trans.iterdir()},files)
+        self.put('gpt',self.answer('gpt',suffix=' NEW'))
+        p=self.preview();self.assertEqual((p['inserted'],p['updated'],p['skipped']),(len(self.index)-1,0,len(self.index)+1))
+        self.apply(preview=p);old=[r for r in self.load()['rows'] if r['AI_ID']=='gpt' and (r['source_line'],r['sentence_index'])==first][0]
+        self.assertFalse(old['translated'].endswith(' NEW'))
+        p=self.preview('full');self.assertGreater(p['updated'],0)
+        self.apply('full',p)
+        self.assertTrue(all(r['translated'].endswith(' NEW') for r in self.load()['rows'] if r['AI_ID']=='gpt'))
+        (self.trans/'muse.json').unlink()
+        self.apply('full')
+        self.assertEqual(len(self.load()['rows']),len(self.index)*2,'missing answer file never deletes prior results')
+        before=self.path.read_bytes();self.assertEqual(self.apply()['inserted'],0);self.assertEqual(self.path.read_bytes(),before)
+        self.assertEqual(self.upstream(),source)
+    def test_changed_raw_and_mdline_context_keep_history(self):
+        self.put('gpt');self.apply()
+        old=self.index.copy();old_answer=self.answer('gpt')
+        self.install_source('Alpha $y$ words. Another sentence.\nSecond line.\n',replace=True)
+        changed=[k for k in self.index if self.index[k][1]!=old[k][1]]
+        self.assertEqual(len(changed),2,'both sentences on changed MDLine become stale even with identical masked text')
+        self.assertEqual([self.index[k][0]['text'] for k in changed],[old[k][0]['text'] for k in changed])
+        loaded=self.load();self.assertEqual(len(loaded['stale_rows']),2);self.assertEqual(len(loaded['rows']),len(self.index)-2)
+        self.assertEqual(self.preview()['rejected_files'],1,'old-task answer rejected')
+        self.put('gpt');p=self.preview()
+        self.assertEqual(p['changed_fingerprint'],2);self.assertEqual(p['inserted'],2);self.assertEqual(p['skipped'],len(self.index)-2)
+        self.apply(preview=p);loaded=self.load()
+        self.assertEqual(len(loaded['rows']),len(self.index));self.assertEqual(len(loaded['stale_rows']),2)
+        self.assertEqual({r['task_id'] for r in loaded['stale_rows']},{old_answer['task_id']})
+    def test_bad_file_rejected_atomically_valid_other_file_imported(self):
+        self.put('good')
+        duplicate=self.answer('duplicate');duplicate['results'].append(duplicate['results'][0]);self.put('duplicate',duplicate)
+        invalid=self.answer('invalid');invalid['results'][0]['translated']='no placeholder';self.put('invalid',invalid)
+        wrong=self.answer('wrong');wrong['task_id']='0'*64;self.put('wrong',wrong)
+        named=self.answer('other');self.put('named',named)
+        (self.trans/'broken.json').write_text('{"x":1,"x":2}')
+        (self.trans/'incomplete.json').write_text('{')
+        self.put('empty',self.answer('empty',[]))
+        before=self.upstream();p=self.preview()
+        self.assertEqual(p['rejected_files'],7);self.assertEqual(p['inserted'],len(self.index))
+        self.apply(preview=p)
+        self.assertEqual({r['AI_ID'] for r in self.load()['rows']},{'good'});self.assertEqual(self.upstream(),before)
+    def test_plan_drift_source_mismatch_and_links_no_write(self):
+        self.put('gpt');p=self.preview();before=self.path.read_bytes()
+        self.put('gpt',self.answer('gpt',suffix=' different'))
+        with self.assertRaises(runtime.TranslationError):self.apply(preview=p)
+        self.assertEqual(self.path.read_bytes(),before)
+        task=self.trans/'sentences.json';task.write_text('{}')
+        with self.assertRaises(runtime.TranslationError):self.preview()
+        self.assertEqual(self.path.read_bytes(),before)
+        task.unlink();target=self.folder/'outside.json';target.write_bytes(runtime.input_bytes(self.table));task.symlink_to(target)
+        with self.assertRaises(runtime.TranslationError):self.preview()
+        self.assertEqual(self.path.read_bytes(),before)
+        task.unlink();task.write_bytes(target.read_bytes())
+        # Hard-linked answer must not be accepted.
+        import os
+        external=self.folder/'external.json';external.write_text(json.dumps(self.answer('linked')))
+        os.link(external,self.trans/'linked.json')
+        p=self.preview();self.assertEqual(p['rejected_files'],1)
+        self.assertEqual(self.path.read_bytes(),before)
+    def test_existing_unsafe_schema_or_trigger_rejected(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('CREATE TABLE transm(x)');db.commit()
+        before=self.path.read_bytes()
+        with self.assertRaises(runtime.TranslationError):self.preview()
+        self.assertEqual(self.path.read_bytes(),before)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('DROP TABLE transm');db.execute(transm.DDL)
+            db.execute("CREATE TRIGGER bad AFTER INSERT ON transm BEGIN DELETE FROM sentence; END");db.commit()
+        before=self.path.read_bytes();self.put('gpt')
+        with self.assertRaises(runtime.TranslationError):self.preview()
+        self.assertEqual(self.path.read_bytes(),before)
+    def test_stale_translation_protected_and_write_rollback(self):
+        self.put('gpt');p=self.preview();before=self.path.read_bytes()
+        with patch.object(transm,'stored_rows',side_effect=[(False,[]),(True,[])]):
+            with self.assertRaises(runtime.TranslationError):self.apply(preview=p)
+        self.assertEqual(self.path.read_bytes(),before)
+        self.snap=snapshot('Changed upstream.\n')
+        with self.assertRaises(runtime.TranslationError):self.preview()
+        self.assertEqual(self.path.read_bytes(),before)
+    def test_http_real_operations_origin_cookie_and_fields(self):
+        self.put('gpt')
+        def call(operation,method='POST',origin='https://allowed',cookie='valid',payload=None,query=None):
+            p=payload if payload is not None else {'workspace':str(self.folder),'mode':'incremental'}
+            body=json.dumps(p).encode();out=[]
+            h=types.SimpleNamespace(command=method,headers={'Origin':origin,'Cookie':cookie,'Content-Length':str(len(body))},rfile=io.BytesIO(body),respond=lambda code,body,*_:out.append((code,json.loads(body))))
+            def roots(value):
+                if value!='valid':raise runtime.TranslationError(403,'denied')
+                return [self.folder]
+            port=types.SimpleNamespace(ALLOWED_ORIGINS={'https://allowed'},authorized_roots=roots,checked_workspace=common.checked_workspace,list_files=common.list_files,read_file=common.read_file)
+            with patch.object(runtime,'public_snapshot',return_value=self.snap):
+                runtime.handle(h,operation,urlsplit('/?'+(query or urlencode({'workspace':str(self.folder)}))),port)
+            return out[0]
+        before=self.path.read_bytes()
+        self.assertEqual(call('transm/preview',method='GET')[0],405)
+        self.assertEqual(call('transm/preview',origin='https://bad')[0],403)
+        self.assertEqual(call('transm/preview',cookie='bad')[0],403)
+        self.assertEqual(call('transm/import')[0],422)
+        self.assertEqual(call('transm/preview',payload={'workspace':str(self.folder),'mode':'incremental','path':'outside'})[0],422)
+        code,p=call('transm/preview');self.assertEqual(code,200);self.assertEqual(self.path.read_bytes(),before)
+        code,a=call('transm/import',payload={'workspace':str(self.folder),'mode':'incremental','plan_sha256':p['plan_sha256']})
+        self.assertEqual(code,200);self.assertEqual(a['inserted'],len(self.index))
+        self.assertEqual(call('transm/load',method='GET')[1]['state'],'ready')
+        self.assertEqual(call('transm/load',method='GET',cookie='bad')[0],403)
+
+if __name__=='__main__':unittest.main()
