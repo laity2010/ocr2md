@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createComparison} from '../ui/translation/comparison.js';
+import {createAdoptionSession} from '../ui/translation/adoption-session.js';
+import {previewLocations} from '../ui/transm/preview-locations.js';
+test('preview maps filtered physical coordinates to final MDLine, not original gutters',()=>{
+ const src=(source_line,raw,translatable=true)=>({source_line,sentence_index:0,raw,translatable,protected:[]});
+ const a=(source_line,AI_ID,corrected)=>({source_line,sentence_index:0,AI_ID,corrected});
+ const v=createComparison([src(1,'# Intro\n\n',false),src(2,'Bad.\n\n'),src(3,'Other.\n\n',false),src(4,'Typo.\n')],[a(2,'a','Fixed.\n\n'),a(2,'b','Fine.\n\n'),a(4,'a','Correct.\n'),a(4,'b','Typo.\n')]);
+ const s=createAdoptionSession(v);s.adopt(2,'a',true);
+ const p=s.project(false),m=previewLocations(p);
+ assert.equal(p.text,'Fixed.\n\nTypo.\n');
+ assert.deepEqual(m.range(p.lines[0]),{start:1,end:3});
+ assert.deepEqual(m.range(p.lines[1]),{start:3,end:4});
+ assert.equal(m.locate(1,2).id,2);assert.equal(m.locate(3,4).id,4);
+ assert.equal(m.locate(4,5),null);assert.equal(m.locate(0,1),null);assert.equal(m.locate(1,99),null);
+ const full=s.project(true),fm=previewLocations(full);
+ assert.equal(fm.locate(1,2).id,1);assert.equal(fm.locate(7,8).id,4);
+ assert.equal(previewLocations(null).locate(1,2),null);
+});

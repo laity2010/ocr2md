@@ -2,6 +2,7 @@
 import {createDockview,themeAbyss} from 'dockview';
 import {mountReadOnly,mountComparisons,reviewCheck} from '../transm/panes.js';
 import {createAdoptionSession} from '../translation/adoption-session.js';
+import {mountMarkdownPane} from '../transm/markdown-pane.js';
 import {AllCommunityModule,ModuleRegistry,createGrid,themeQuartz} from 'ag-grid-community';
 import 'dockview/dist/styles/dockview.css';
 import '../workspace.css';
@@ -100,6 +101,8 @@ function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAd
     const body=document.createElement('div');body.className='ocr-cm-source frame-editor v2-source-session';
     body.id='editor';
     element.append(body);owned=()=>{const resource=mountReadOnly(body,onSelection);resources.source=resource;return resource;};
+  }else if(name==='preview'){
+    owned=()=>{const resource=mountMarkdownPane(element,onLocate);resources.preview=resource;return resource;};
   }else if(name==='comparison'){
     element.className='transm-comparison-stack';
     owned=()=>{const resource=mountComparisons(element,onAdopt);resources.comparison=resource;return resource;};
@@ -112,13 +115,14 @@ function addPanel(dockview,id,component,title,position){
   const panel=dockview.addPanel({id,component,title,...(position?{position}:{})});
   panel.group.header.hidden=true;panel.group.relayout();return panel;
 }
-// Same outer placement as Sentence: AI left, source upper right, AG lower right.
+// Fixed Dockview groups: AI left, final source / MD preview / AG stacked right.
 export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const resources={};
   let comparison=null,session=null,visible=null,active=null,all=false,sized=false;
-  function showLine(line,scroll=false){
+  function showLine(line,scroll=false,previewScroll=true){
     active=line?.id??null;resources.source?.select(line,scroll);
     resources.comparison?.show(comparison,line,session);
+    resources.preview?.select(line,previewScroll);
   }
   const onLocate=id=>{const line=visible?.byLine.get(id);if(line)showLine(line,true);};
   const onSelection=pos=>showLine(visible?.at(pos));
@@ -127,9 +131,10 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
     const before=local?old?.byLine.get(previous):null,after=local?visible?.byLine.get(previous):null;
     if(before&&after)resources.source?.replaceText(before.from,before.to,visible.text.slice(after.from,after.to));
     else resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
+    resources.preview?.setProjection(visible);
     resources.all.checked=all;resources.all.disabled=!comparison;
     const line=visible?.byLine.get(previous)??visible?.lines.find(l=>l.id>=previous)??visible?.lines.at(-1);
-    showLine(previous==null?visible?.lines[0]:line,!local);
+    showLine(previous==null?visible?.lines[0]:line,!local,!local);
   }
   function onAll(checked){if(!comparison)return;const previous=active;all=checked;render(previous);}
   function onAdopt(ai,checked){if(active!==null&&session?.adopt(active,ai,checked))render(active,true);}
@@ -138,10 +143,11 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const source=addPanel(dockview,'source','source','最终原句');
   addPanel(dockview,'comparison','comparison','AI 比较',{referencePanel:source,direction:'left'});
   const grid=addPanel(dockview,'outline','outline','翻译表',{referencePanel:source,direction:'below'});
+  const preview=addPanel(dockview,'preview','preview','MD 预览',{referencePanel:source,direction:'below'});
   function activate(){
     const w=container.clientWidth,h=container.clientHeight;if(!w||!h)return;
     dockview.layout(w,h);
-    if(!sized){source.api.setSize({width:Math.round(w*.4)});grid.api.setSize({height:Math.round(h*.4)});sized=true;}
+    if(!sized){source.api.setSize({width:Math.round(w*.4)});grid.api.setSize({height:Math.round(h*.30)});preview.api.setSize({height:Math.round(h*.30)});sized=true;}
     resources.comparison?.layout();resources.source?.layout();
   }
   return Object.freeze({setTransmRows(rows,next=null){
