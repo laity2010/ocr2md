@@ -8,10 +8,17 @@
 
 ## 后续职责及数据边界
 
-待译州（lab-translation）负责 translation、保护元素、待译任务及 sentences.json。外部 AI 交付 AI_ID.json。校译州计划负责 transm 数据、答卷导入和浏览、原文校正、译文仲裁及最终互译输出。WP07B 不建立或修改 SQLite；已有 transm 结果及导入功能暂仍由待译州提供，WP07C 接入已验收接口，WP07D 在接管验收后撤除待译州相应功能及写入权。未接管前不新增业务写入端口。禁止直接改上游私有表。
+待译州（lab-translation）负责 translation、保护元素、待译任务及 sentences.json。外部 AI 交付 AI_ID.json。校译州计划负责 transm 数据、答卷导入和浏览、原文校正、译文仲裁及最终互译输出。WP07B 不建立或修改 SQLite。WP07C 已接入原 transm 接口；WP07D 接管验收后撤除待译州相应功能及写入权。未接管前不新增业务写入端口。禁止直接改上游私有表。
 
 ## 验收与运行
 
 构建：node node_modules/vite/bin/vite.js build --config labs/lab-transm/vite.config.mjs。
 定向验收：node tests/lab-transm-frame.browser.test.mjs（基于原 Frame 双浏览器回归，另核对品牌、独立设置、版本身份）；python3 -m unittest discover -s tests -p 'test_transm_portal_card.py' -v；原 Frame F02 与设置直接测试。
 发布：python3 scripts/transm_frame_publish.py，按联邦构建登记、Git、统一 release manifest 和线上 SHA 门禁。物理 iPad 验收由用户执行。
+
+
+## WP07C · 已验收校译 API 接线
+
+在 WP07B 空框上，直接采用待译州 9947e82 的 sql-actions.js、CSS、transm-client.js 和 WP06C 的 AG 列、联合主键。组标题监听与 dialog 原样复用。仅扩展 loadTransm 对首次发现任务的支持：taskId 缺省时采纳经服务端核验的 task_id；已有期望身份时仍严格比对。服务地址仍为 /labs/lab-translation/api/transm/{load,preview,import}，后端、SQL 结构和唯一写入服务均不改变，不新增私有表读取。授权后只读发现；已有表显示 transm → 翻译表，点击逐行显示同句多 AI 与旧指纹，导入后刷新表项；默认增量，预检与确认按原 API。换目录/权限失效取消旧请求并清空视图；未准备上游任务时提示去待译州，禁止导入。本州保留四项 Frame 设置，不接待译 JSON、Prompt、SQL 初始化。源码、MD/PDF 仍为空框，原文定位/校正、译文仲裁与互译输出在后续航点。WP07D 后端管辖权迁移前仍保留旧入口，未建第二套服务。
+
+定向验收：node --test tests/translation-transm-client.test.mjs；node tests/lab-transm-import.browser.test.mjs（Chromium/WebKit；HTTP 边界夹具）；原 Frame 空框回归。真实用户答卷不自动导入。

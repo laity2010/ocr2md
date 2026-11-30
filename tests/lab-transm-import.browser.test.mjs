@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {chromium,webkit} from 'playwright';
+import {createHash} from 'node:crypto';
+import {createServer} from 'node:net';
+const socket=createServer();
+await new Promise(r=>socket.listen(0,'127.0.0.1',r));
+const port=String(socket.address().port);
+await new Promise(r=>socket.close(r));
+const HOST='http://127.0.0.1:'+port+'/labs/lab-transm/';
+const server=spawn('node',['node_modules/vite/bin/vite.js','preview','--config','labs/lab-transm/vite.config.mjs','--host','127.0.0.1','--port',port,'--strictPort'],{stdio:['ignore','pipe','pipe']});
+let log='';server.stdout.on('data',b=>log+=b);server.stderr.on('data',b=>log+=b);
+try{
+ for(let i=0;i<100;i++){try{if((await fetch(HOST)).ok)break;}catch{}if(i===99)throw Error(log);await sleep(200);}
+ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]]){
+  const browser=await engine.launch({headless:true});
+  try{
+   const page=await browser.newPage({viewport:name==='iPad-WebKit'?{width:774,height:1032}:{width:1180,height:860},hasTouch:true});
+   const errors=[],requests=[],probes=[],loads=[],forbidden=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/api/')&&!p.startsWith('/labs/lab-frame/api/workspace-io/')&&!p.startsWith('/labs/lab-translation/api/transm/'))forbidden.push(p);});
+   let denied=false,failImport=true,hold=null;
+   const task=path=>createHash('sha256').update(path).digest('hex');
+   const base=path=>({source_line:1,sentence_index:0,AI_ID:'gpt',corrected:'Heading',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
+   const saved=new Map();
+   const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
+   saved.set('/demo/books/c',existing('/demo/books/c'));
+   await page.route('**/labs/lab-frame/api/workspace-io/session',r=>r.fulfill({json:{authorized:true}}));
+   await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
+   await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
+   await page.route('**/labs/lab-frame/api/workspace-io/probe',r=>{probes.push(r.request().postDataJSON().workspace);return denied?r.fulfill({status:403,json:{error:'denied'}}):r.fulfill({json:{verified:true,readable:true,writable:true}});});
+   await page.route('**/labs/lab-translation/api/transm/**',async r=>{
+     const u=new URL(r.request().url()),operation=u.pathname.split('/').at(-1);
+     if(operation==='load'){
+       assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
+       if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
+       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),rows:v?.rows??[],stale_rows:v?.stale_rows??[]};
+       if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
+       return r.fulfill({json:reply});
+     }
+     assert.equal(r.request().method(),'POST');
+     const p=r.request().postDataJSON();requests.push({operation,...p});
+     const present=saved.has(p.workspace),plan_sha256=createHash('sha256').update(p.workspace+p.mode+String(present)).digest('hex');
+     const inserted=present?0:2,updated=present&&p.mode==='full'?2:0,skipped=present&&p.mode==='incremental'?2:0;
+     const result={schema:'ocr2md-transm/v1',state:operation==='import'?'imported':'preview',mode:p.mode,task_id:task(p.workspace),plan_sha256,table_exists:present||operation==='import',
+       files:[{file:'gpt.json',AI_ID:'gpt',state:'valid',sha256:'c'.repeat(64),count:2,inserted,updated,skipped,changed_fingerprint:0},{file:'bad.json',state:'rejected',sha256:null,count:0,error:'占位符缺失'}],inserted,updated,skipped,changed_fingerprint:0,rejected_files:1};
+     if(operation==='import'){
+       assert.deepEqual(p,{workspace:p.workspace,mode:p.mode,plan_sha256});
+       if(failImport){failImport=false;return r.fulfill({status:409,json:{error:'导入预检已变化'}});}
+       saved.set(p.workspace,existing(p.workspace));
+     }else assert.deepEqual(p,{workspace:p.workspace,mode:p.mode});
+     return r.fulfill({json:result});
+   });
+   await page.goto(HOST,{waitUntil:'domcontentloaded'});
+   const settings=page.locator('#settings-workspace'),workspace=page.locator('#workspace'),grid=workspace.locator('.ocr-outline-grid'),modal=page.locator('#translation-transm-actions-dialog');
+   const nav=scope=>scope.locator('.ocr-source-file-select');
+   const option=scope=>nav(scope).locator('optgroup[label="transm"] option[value="transm"]');
+   const waitStatus=text=>page.waitForFunction(text=>document.querySelector('#status')?.textContent.includes(text),text);
+   const info=text=>page.waitForFunction(text=>document.querySelector('#translation-transm-actions-dialog .translation-sql-actions-info')?.textContent.includes(text),text);
+   const button=text=>modal.getByRole('button',{name:text,exact:true});
+   const chooseNav=async(scope,value)=>{const wrapper=scope.locator('.ocr-navigation-files.ts-wrapper');if(!(await wrapper.evaluate(el=>el.classList.contains('dropdown-active'))))await wrapper.locator('.ts-control').click();await page.locator('.ocr-navigation-popup-files:visible [data-value="'+value+'"]').click();};
+   const openTransm=async scope=>{const wrapper=scope.locator('.ocr-navigation-files.ts-wrapper');if(!(await wrapper.evaluate(el=>el.classList.contains('dropdown-active'))))await wrapper.locator('.ts-control').click();const h=page.locator('.ocr-navigation-popup-files:visible .optgroup-header').filter({hasText:/^transm$/});await h.waitFor();if(name==='iPad-WebKit')await h.tap();else await h.click();await modal.waitFor();};
+   async function adopt(path){
+     await settings.locator('.ag-row',{hasText:'dataDirectory'}).click();await page.getByRole('button',{name:'打开目录树'}).click();
+     const root=page.locator('wa-tree-item[data-path="/demo/books"]');await root.waitFor();
+     if(!(await root.evaluate(el=>el.expanded)))await root.locator('[part="expand-button"]').first().click();
+     const child=page.locator('wa-tree-item[data-path="'+path+'"]');await child.waitFor();await child.locator('[part="item"]').first().click();await page.getByRole('button',{name:'采用选中目录'}).click();
+     await page.waitForFunction(path=>document.querySelector('[aria-label="当前资料目录"]')?.value===path,path);
+   }
+   async function bind(path,status){await adopt(path);await waitStatus(status);assert.equal(probes.at(-1),path);}
+   async function checkRows(){
+     await waitStatus('✓ 翻译表 · 3 条');
+     await workspace.waitFor({state:'visible'});
+     await page.waitForFunction(()=>document.querySelector('#workspace .ocr-ag-module-select')?.value==='transm');
+     assert.equal(await nav(workspace).inputValue(),'transm');
+     assert.equal(await workspace.locator('.ocr-ag-module-select').inputValue(),'transm');
+     await page.waitForFunction(()=>new Set([...document.querySelectorAll('#workspace .ag-row[row-id]')].map(n=>n.getAttribute('row-id'))).size===3);
+     await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>el.scrollLeft=72);
+     const cells=grid.locator('.ag-cell[col-id="AI_ID"]');await cells.first().waitFor({state:'visible'});
+     await page.waitForFunction(()=>document.querySelectorAll('#workspace .ag-cell[col-id="AI_ID"]').length===3);
+     assert.deepEqual((await cells.allTextContents()).sort(),['gpt','gpt','muse']);
+     await cells.filter({hasText:'muse'}).click();
+     await page.waitForFunction(()=>document.querySelector('#workspace .ag-row-selected [col-id="AI_ID"]')?.textContent==='muse');
+     assert.equal((await workspace.locator('#editor .cm-content').innerText()).trim(),'');
+     assert.equal(await workspace.locator('.dv-content-container').count(),4);
+   }
+   await settings.locator('.ag-row').first().waitFor();assert.equal(await settings.locator('.ag-row').count(),4);
+   assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);assert.equal(loads.length,0);
+   await bind('/demo/books/a','翻译表加载失败');await openTransm(settings);await info('请先初始化');assert(await button('增量导入').isDisabled());await button('取消').click();assert.equal(requests.length,0);
+   await bind('/demo/books/b','尚无翻译表');await openTransm(settings);await info('预检完成');
+   assert.equal(await modal.getByLabel('导入方式').inputValue(),'incremental');
+   assert.match(await modal.locator('.translation-transm-report').textContent(),/bad.json.*占位符缺失/);
+   await button('取消').click();assert.equal(requests.filter(x=>x.operation==='import').length,0);
+   await openTransm(settings);await info('预检完成');await modal.getByLabel('导入方式').selectOption('full');await info('预检完成');assert.equal(requests.at(-1).mode,'full');
+   await button('全量初始化').click();await info('导入未确认');assert(await button('全量初始化').isDisabled());
+   await button('重新扫描').click();await info('预检完成');
+   await modal.getByLabel('导入方式').selectOption('incremental');await info('预检完成');
+   await button('增量导入').click();await info('导入完成');await button('关闭').click();
+   await option(settings).waitFor({state:'attached'});
+   await chooseNav(settings,'transm');await checkRows();
+   await openTransm(workspace);await info('没有需要写入');assert(await button('增量导入').isDisabled());
+   await modal.getByLabel('导入方式').selectOption('full');await info('请确认导入');assert.match(await modal.locator('.translation-transm-report').textContent(),/更新 2/);
+   await button('全量初始化').click();await info('导入完成');await button('关闭').click();await checkRows();
+   await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
+   // Wait for actual explicit settings persistence, not the previous table status.
+   await page.locator('#global-save').click();
+   await page.waitForFunction(()=>JSON.parse(localStorage.getItem('ocr2md.lab-transm.settings.json.v1')||'{}').settings?.['workspace.dataDirectory']?.value==='/demo/books/b');
+   await waitStatus('已有翻译表');
+   await page.reload({waitUntil:'domcontentloaded'});
+   await workspace.waitFor({state:'visible'}).catch(async error=>{
+     console.log('RELOAD_STATE',await page.locator('#status').textContent(),JSON.stringify({probes,loads,errors}));throw error;
+   });
+   await checkRows();
+   await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
+   // Delay an old directory's load, change directory, then release old result.
+   let release,started;const promise=new Promise(r=>release=r),startedPromise=new Promise(r=>started=r);hold={path:'/demo/books/c',promise,started};
+   await adopt('/demo/books/c');await startedPromise;
+   await bind('/demo/books/d','尚无翻译表');release();await sleep(200);assert.equal(await option(settings).count(),0);
+   await bind('/demo/books/c','已有翻译表');await chooseNav(settings,'transm');await checkRows();
+   await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
+   denied=true;await bind('/demo/books/d','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
+   assert.equal(requests.filter(x=>x.operation==='import').length,3);assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
+   console.log('LAB_TRANSM_IMPORT_BROWSER_PASS',name,'existing rows, both modes, failure, cancel, reload, directory isolation');
+  }finally{await browser.close();}
+ }
+}finally{server.kill('SIGTERM');}

@@ -6,10 +6,12 @@ import {AllCommunityModule,ModuleRegistry,createGrid,themeQuartz} from 'ag-grid-
 import 'dockview/dist/styles/dockview.css';
 import '../workspace.css';
 import '../outline-grid.css';
+import {EnumCheckboxFilter} from '../enum-checkbox-filter.js';
+import '../ag-enum-filter-shared.css';
 import '../settings-module.css';
 import '../pdf-preview.css';
 ModuleRegistry.registerModules([AllCommunityModule]);
-const agTheme=themeQuartz.withParams({accentColor:'#569d79',backgroundColor:'#2f383e',
+const agTheme=themeQuartz.withParams({accentColor:'#569d79',selectedRowBackgroundColor:'rgba(235,163,82,.18)',backgroundColor:'#2f383e',
   foregroundColor:'#d3c6aa',headerBackgroundColor:'#272f34',headerTextColor:'#d3c6aa',
   borderColor:'#525c62',fontFamily:'"OCR2MD Sarasa",monospace',fontSize:13,spacing:3});
 
@@ -19,7 +21,22 @@ function mountEmptySource(host){
   ]}),parent:host});
   return {dispose:()=>editor.destroy(),layout:()=>editor.requestMeasure()};
 }
-function mountEmptyGrid(host){
+// Actual transm records, not a pivot or a reconstructed translation.
+const transmColumns=[
+  {field:'source_line',headerName:'MDLine',pinned:'left',width:100},
+  {field:'sentence_index',headerName:'句序',width:72},
+  {field:'AI_ID',headerName:'AI_ID',width:105,filter:EnumCheckboxFilter,suppressHeaderMenuButton:true,suppressHeaderFilterButton:false},
+  {field:'corrected',headerName:'corrected',minWidth:260,flex:1,tooltipField:'corrected',cellStyle:{whiteSpace:'pre'}},
+  {field:'translated',headerName:'translated',minWidth:260,flex:1,tooltipField:'translated',cellStyle:{whiteSpace:'pre'}},
+  {field:'stale',headerName:'状态',width:100,valueFormatter:({value})=>value?'旧指纹':'当前'},
+  {field:'target_language',headerName:'target_language',width:145},
+  {field:'fingerprint',headerName:'fingerprint',width:165},
+  {field:'task_id',headerName:'task_id',width:165},
+  {field:'result_sha256',headerName:'result_sha256',width:165},
+];
+const sentenceKey=r=>r.source_line+':'+r.sentence_index;
+const gridKey=r=>r.fingerprint?JSON.stringify([r.source_line,r.sentence_index,r.fingerprint,r.AI_ID,r.target_language]):sentenceKey(r);
+function mountEmptyGrid(host,picker){
   const columnDefs=[
     {field:'pbs',headerName:'PBS',width:115},
     {field:'usable',headerName:'可用',width:72},
@@ -28,11 +45,22 @@ function mountEmptyGrid(host){
   ];
   const grid=createGrid(host,{theme:agTheme,headerHeight:33,rowHeight:35,
     suppressNoRowsOverlay:true,overlayNoRowsTemplate:' ',
-    defaultColDef:{resizable:true,sortable:false,suppressMovable:true},
-    columnDefs,rowData:[]});
-  return {dispose(){grid.destroy();},layout:()=>{}};
+    defaultColDef:{editable:false,resizable:true,sortable:false,suppressMovable:true},
+    getRowId:({data})=>gridKey(data),
+    columnDefs,rowData:[],rowSelection:{mode:'singleRow',checkboxes:false,enableClickSelection:true}});
+  let active=false;
+  return {dispose(){grid.destroy();},layout:()=>{},setTransmRows(rows){
+    const next=rows!==null;
+    if(active!==next){
+      grid.setFilterModel(null);grid.deselectAll();
+      grid.setGridOption('columnDefs',next?transmColumns:columnDefs);active=next;
+      picker.replaceChildren(...(next?[new Option('翻译表','transm')]:[new Option('空白框架','frame'),new Option('全局设置','settings')]));
+      picker.value=next?'transm':'frame';picker.disabled=!next;picker.title=next?'':'空白框架 AG 模块切换不可用';
+    }
+    grid.setGridOption('rowData',rows??[]);
+  }};
 }
-function blankPane(name,onSplit,onModuleChange){
+function blankPane(name,onSplit,onModuleChange,registerGrid){
   const element=document.createElement('div');
   let owned=null;
   if(name==='outline'){
@@ -52,7 +80,7 @@ function blankPane(name,onSplit,onModuleChange){
     bar.append(label,picker);element.append(bar);
     const grid=document.createElement('div');grid.className='ocr-outline-grid';
     element.append(grid);
-    owned=()=>mountEmptyGrid(grid);
+    owned=()=>{const resource=mountEmptyGrid(grid,picker);registerGrid(resource);return resource;};
   }else if(name==='source'){
     element.className='ocr-source-pane ocr-source-file-source';
     const bar=document.createElement('div');bar.className='ocr-source-file-toolbar';
@@ -64,7 +92,7 @@ function blankPane(name,onSplit,onModuleChange){
     group.append(new Option('settings.json','settings'));
     select.append(group);
     select.value='';
-    select.addEventListener('change',()=>{if(select.value==='settings')onModuleChange?.('settings');});
+    select.addEventListener('change',()=>{if(['settings','transm'].includes(select.value))onModuleChange?.(select.value);});
     const actions=document.createElement('div');actions.className='ocr-source-undo-redo';
     actions.setAttribute('role','group');actions.setAttribute('aria-label','源码撤销与重做');
     const undo=document.createElement('button');undo.type='button';undo.id='undo';
@@ -111,9 +139,9 @@ function addPanel(dockview,id,component,title,position){
 }
 /** Public F01: exactly Main's default three groups + detached PDF split. */
 export function createFrameWorkspace(container,{onStatus=()=>{},onModuleChange=()=>{}}={}){
-  let split=false;
+  let split=false,gridResource=null;
   const dockview=createDockview(container,{theme:themeAbyss,
-    createComponent:({name})=>blankPane(name,setSplit,onModuleChange)});
+    createComponent:({name})=>blankPane(name,setSplit,onModuleChange,resource=>{gridResource=resource;})});
   const left=addPanel(dockview,'outline','outline','章节大纲 · AG');
   const source=addPanel(dockview,'source','source','Markdown 源码',{referencePanel:left,direction:'right'});
   addPanel(dockview,'preview','preview','Markdown 预览',{referencePanel:source,direction:'below'});
@@ -126,7 +154,7 @@ export function createFrameWorkspace(container,{onStatus=()=>{},onModuleChange=(
     onStatus(split?'四窗布局已启用':'三窗布局已启用');
   }
   setSplit(true);
-  return Object.freeze({setSplit,activate(){if(container.clientWidth&&container.clientHeight)
+  return Object.freeze({setSplit,setTransmRows(rows){gridResource?.setTransmRows(rows);},activate(){if(container.clientWidth&&container.clientHeight)
     dockview.layout(container.clientWidth,container.clientHeight);},
     dispose(){dockview.dispose();},get split(){return split;}});
 }
