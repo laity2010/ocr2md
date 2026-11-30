@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"539172f45d424cec9742676c993c3a07","branch":"refs/heads/experiment/lab-translation","baseline":"71a6c4fd72110384cdf9152109cabf19808533b4","event":"START","utc":"2026-11-30T08:15:12.986044+00:00","wp":"WP07A","goal":"现有lab-translation更名待译工作台，限定生产待译句表及JSON/Prompt职责，暂保留现有transm能力直至新州正式接管；技术名称、URL、设置及数据库不改。","retrospective":false}
