@@ -7,3 +7,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/heads/experiment/lab-transm","baseline":"624a8097d204c865152038c841735b2df32a7bf2","event":"RUN_START","utc":"2026-11-30T12:52:51.473698+00:00","phase":"wp07e3d-build-test","step":"524c7be45cc148579cd0b86e75344689"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/heads/experiment/lab-transm","baseline":"624a8097d204c865152038c841735b2df32a7bf2","event":"RUN_EXIT","utc":"2026-11-30T12:55:40.839936+00:00","phase":"wp07e3d-build-test","step":"524c7be45cc148579cd0b86e75344689","exit_code":1}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"3b3063679ca3487c82939c598a2d5370","branch":"refs/heads/experiment/lab-transm","baseline":"624a8097d204c865152038c841735b2df32a7bf2","event":"END","utc":"2026-11-30T12:56:44.358029+00:00","result":"FAIL","commit":"72aa552025eb3cd54a6df6fb837b2bbc3a930c9e","evidence":"Node16/16、构建、双浏览器空Frame及Chromium带数据PASS；iPad-WebKit刷新后实际窗口100px尺寸断言失败；候选隔离不发布。","release":"FORBIDDEN","remote_ref":"refs/heads/archive/lab-transm-wp07e3d-failed"}
