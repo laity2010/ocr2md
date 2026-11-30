@@ -30,13 +30,13 @@
 
 GET translation/load?workspace=... 使用 F02 授权、SQLite mode=ro、普通读事务、仅本州 translation 与 SQLite 元数据 authorizer；只读公共 Sentence 快照确认来源、句序、RAW、类型和摘要，不调用 build_rows/scan、不写事务、不建表或迁移。状态 missing/legacy/ready；错误保留原表。ready 从数据库读取保护及 text，校验字段、占位与回填，并由客户端复核 RAW 摘要和现有派生视图。启动/刷新自动进入已有合法译句表；进入设置、切换目录、保存设置只读发现，留在设置直至用户选择已有表；用户主动选择表项执行 GET 只读加载。路径变化和授权失败清空旧 AG、源码、Markdown 与 JSON，旧响应不能覆盖新目录。Prompt 草稿与历史仍独立、不会被目录切换重建。
 
-直接测试：tests/test_translation_preparation.py（真实 SQLite、禁止扫描、并发 RESERVED 写锁下只读、库字节不变、缺表/旧表/过期及 HTTP 权限）；tests/translation-preparation.test.mjs（GET、摘要和回填）；tests/cross-version-ag-filter.browser.test.mjs（Chromium/iPad-WebKit SQL 组弹窗、取消/键盘/触控、无表不自动初始化、GET 恢复、过期和授权及切换竞态、既有视图回归）。本州正式发布器执行上述直接测试及现有跨版本浏览器门禁；联邦通用专项检查器仍不在本航点范围。
+直接测试：tests/test_translation_preparation.py（真实 SQLite、禁止扫描、并发 RESERVED 写锁下只读、库字节不变、缺表/旧表/过期及 HTTP 权限）；tests/translation-preparation.test.mjs（GET、摘要和回填）；tests/translation-workspace.browser.test.mjs（Chromium/iPad-WebKit SQL 组弹窗、取消/键盘/触控、无表不自动初始化、GET 恢复、过期和授权及切换竞态、既有视图回归）。本州正式发布器执行上述直接数据测试及现有跨版本 AG 专项浏览器门禁；SQL 生命周期相关改动另须在构建验收阶段运行完整工作台测试或满足 COMM 第5节的全部受影响专项证据。联邦通用 SQL 专项检查器仍不在本航点范围。
 
 ## WP04F6 · 单原句视图与三窗高亮
 
 原句表为 AG 唯一业务视图，完整显示所有句记录（raw 为主列，text、protected、translatable 等原字段仍可核对）。移除 WP04F2–F4 的待译独立视图、第二源码窗、分隔线、句级双窗滚动及过滤正文投影；不保留隐藏编辑器或平行数据状态。原生列值筛选仍只影响 AG 行，不能改变原文和 MD 预览；全部 RAW 及其物理行号和最终保存句界保留。源码、MD 预览使用同一完整阅读模型；AG、源码、MD 预览按原句身份同步定位，包括整句不可译记录。AG 原生选中行与源码焦点、预览焦点统一橙色底 rgba(235,163,82,.18)，保留各窗口原有结构、字体和原生控件。WP04F5 的保护色 #505e55、暗底 #25302c、细下边线及 V2 引用原色不变。Prompt 编辑仍独立。text 与回填清单不删除，留待 WP05 导出；SQL、上游及其他州不变。
 
-现行接口：createReadingDocument(table) 只生成全文坐标；mountReadingSource(host,onLocate) 单只读 CM6；createFrameWorkspace.setTranslationRows / setReadingDocument 负责三窗装载及同句定位。直接测试 tests/translation-reading.test.mjs，真实双浏览器门禁 tests/cross-version-ag-filter.browser.test.mjs 覆盖单视图、完整 RAW、最终句界、保护色、同一选中背景、三向定位及原生筛选和 Prompt。已撤除视图的历史实现与验收可追溯 Git，不再列为现行能力。
+现行接口：createReadingDocument(table) 只生成全文坐标；mountReadingSource(host,onLocate) 单只读 CM6；createFrameWorkspace.setTranslationRows / setReadingDocument 负责三窗装载及同句定位。直接测试 tests/translation-reading.test.mjs，真实双浏览器门禁 tests/translation-workspace.browser.test.mjs 覆盖单视图、完整 RAW、最终句界、保护色、同一选中背景、三向定位及原生筛选和 Prompt。已撤除视图的历史实现与验收可追溯 Git，不再列为现行能力。
 
 ## WP03 · 无损 MDLine 阅读与保护淡化
 
@@ -48,7 +48,7 @@ GET translation/load?workspace=... 使用 F02 授权、SQLite mode=ro、普通�
 |---|---|
 | createReadingDocument(table) | 精确拼接、行首和句区间索引、保护区间投影；tests/translation-reading.test.mjs |
 | mountReadingSource / mountReadingPreview | 独立只读显示端口 setDocument/locate/dispose；预览读取 CM6 正文；双浏览器实际阅读和三窗定位验收 |
-| createFrameWorkspace.setReadingDocument(model,path) | 同源更新、清空、AG/源码/预览协调，不改变持久层；tests/cross-version-ag-filter.browser.test.mjs |
+| createFrameWorkspace.setReadingDocument(model,path) | 同源更新、清空、AG/源码/预览协调，不改变持久层；tests/translation-workspace.browser.test.mjs |
 
 WP03 的预览保护匹配属于显示层，不构成新的保护识别规则。复杂 Markdown 归一化、未知 HTML 与精确行内点击仍需实书人工验收。未改动上游、WP02 识别策略或持久化结构。
 
@@ -62,7 +62,7 @@ WP03 的预览保护匹配属于显示层，不构成新的保护识别规则。
 |---|---|
 | createPromptStorage(storage).read/save(text,expected) | 默认任务书、精确保存、空字符串、陈旧基线拒绝、失败传播；tests/translation-prompt.test.mjs |
 | mountPromptEditor(host,options) | getText/getState/save/undo/redo/activate/layout/dispose；独立 CM6，由真实双浏览器验收 |
-| createFrameWorkspace.isPromptActive/getPromptText/savePrompt | 原预览组合端口及全局保存分流；tests/cross-version-ag-filter.browser.test.mjs |
+| createFrameWorkspace.isPromptActive/getPromptText/savePrompt | 原预览组合端口及全局保存分流；tests/translation-workspace.browser.test.mjs |
 
 ## WP05A · 待译句 JSON 预览与下载
 
@@ -97,4 +97,8 @@ Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码
 
 ## 构建与验收
 
-联邦 START 远端同步后，`node node_modules/vite/bin/vite.js build --config labs/lab-translation/vite.config.mjs`；`node tests/translation-frame.browser.test.mjs` 验证实际构建的双浏览器空框架、导航、独立设置、发布身份及跨州更新隔离。WP01/02 运行 `python3 -m unittest discover -s tests -p test_translation_preparation.py -v`、`node --test tests/translation-original.test.mjs tests/translation-preparation.test.mjs` 与既有设置/I/O 回归；`node tests/cross-version-ag-filter.browser.test.mjs` 在实际构建上验证两浏览器统一 SQL 初始化、单表只读显示、原生 Type 过滤、同目录刷新及换目录/失败清理。联邦布局检查与 `verify_cross_version_components.py --target lab-translation --browser` 为正式发布门禁。提交干净源码后重新构建，用 `python3 scripts/translation_frame_publish.py` 复用 Frame 正式发布器；随后检查线上 SHA、版本、manifest 文件哈希及其他 Lab 不变，完成联邦 END。真实 iPad 仍需用户验收。
+联邦 START 远端同步后，`node node_modules/vite/bin/vite.js build --config labs/lab-translation/vite.config.mjs`；`node tests/translation-frame.browser.test.mjs` 验证实际构建的双浏览器空框架、导航、独立设置、发布身份及跨州更新隔离。WP01/02 运行 `python3 -m unittest discover -s tests -p test_translation_preparation.py -v`、`node --test tests/translation-original.test.mjs tests/translation-preparation.test.mjs` 与既有设置/I/O 回归；`node tests/translation-workspace.browser.test.mjs` 在实际构建上验证两浏览器统一 SQL 初始化、单表只读显示、原生 Type 过滤、同目录刷新及换目录/失败清理。联邦布局检查与 `verify_cross_version_components.py --target lab-translation --browser` 为正式发布门禁。提交干净源码后重新构建，用 `python3 scripts/translation_frame_publish.py` 复用 Frame 正式发布器；随后检查线上 SHA、版本、manifest 文件哈希及其他 Lab 不变，完成联邦 END。真实 iPad 仍需用户验收。
+
+## WP05A8 · 浏览器测试范围纠偏（隔离验证）
+
+对齐审阅州 V2 的专项门禁：`node tests/cross-version-ag-filter.browser.test.mjs` 仅执行真实 Chromium/iPad-WebKit Type 表头原生过滤器、all/多值/清空及模型恢复，以及装载该表必要的前置流程。`node tests/translation-workspace.browser.test.mjs` 默认仍执行原 WP01–WP05A7 全部工作台回归，不删除任何原断言；SQL 导航/初始化/恢复变更仍须完成 COMM 第5节的实际双浏览器及直接数据测试，其他功能按变更影响验收。两个入口共享同一个真实页面夹具，使用私有 loopback 端口并校验预览的构建身份，避免超时残留的旧预览造成误判。发布器、业务源码和联邦门禁时限不变。当前仅隔离验证，原 WP05A7 未闭环，不能替代其正式发布。
