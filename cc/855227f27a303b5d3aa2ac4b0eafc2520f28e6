@@ -9,3 +9,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/heads/experiment/lab-transm","baseline":"cc855227f27a303b5d3aa2ac4b0eafc2520f28e6","event":"RUN_EXIT","utc":"2026-11-30T14:51:48.417451+00:00","phase":"wp07e5-build-test","step":"0b8cf040409e40c5b82909301bbbcb5f","exit_code":0}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/heads/experiment/lab-transm","baseline":"cc855227f27a303b5d3aa2ac4b0eafc2520f28e6","event":"RUN_START","utc":"2026-11-30T14:52:53.348694+00:00","phase":"wp07e5-release","step":"13d1d75d1b9c4c89b21ba341c9be90ff"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/heads/experiment/lab-transm","baseline":"cc855227f27a303b5d3aa2ac4b0eafc2520f28e6","event":"RUN_EXIT","utc":"2026-11-30T14:53:56.097988+00:00","phase":"wp07e5-release","step":"13d1d75d1b9c4c89b21ba341c9be90ff","exit_code":0}
