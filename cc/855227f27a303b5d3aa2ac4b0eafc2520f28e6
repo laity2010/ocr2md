@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/heads/experiment/lab-transm","baseline":"cc855227f27a303b5d3aa2ac4b0eafc2520f28e6","event":"START","utc":"2026-11-30T14:44:38.435343+00:00","wp":"WP07E5","goal":"AI窗依次显示干净校正句与原句；同一CM6滚动区域、校正新增和原句删除四色标记；不改右窗、仲裁、历史、SQL及布局比例","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/heads/experiment/lab-transm","baseline":"cc855227f27a303b5d3aa2ac4b0eafc2520f28e6","event":"RUN_START","utc":"2026-11-30T14:46:26.780193+00:00","phase":"wp07e5-implementation","step":"fa785d4d7fef4d8f98fb24cb17cb1de6"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"8b8d416f7cb84c8a86ff10d95ea1600a","branch":"refs/heads/experiment/lab-transm","baseline":"cc855227f27a303b5d3aa2ac4b0eafc2520f28e6","event":"RUN_EXIT","utc":"2026-11-30T14:46:40.172089+00:00","phase":"wp07e5-implementation","step":"fa785d4d7fef4d8f98fb24cb17cb1de6","exit_code":0}
