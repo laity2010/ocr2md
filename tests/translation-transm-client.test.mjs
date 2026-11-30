@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {requestTransm,loadTransm} from '../ui/translation/transm-client.js';
+const source_rows=[{source_line:1,sentence_index:0,raw:'Heding',protected:[],translatable:true}];
 const taskId='a'.repeat(64),plan='b'.repeat(64),context={path:'/book',taskId};
 const report=(state='preview')=>({schema:'ocr2md-transm/v1',state,mode:'incremental',task_id:taskId,plan_sha256:plan,files:[],inserted:1,updated:0,skipped:0,changed_fingerprint:0,rejected_files:0});
 test('WP06A fixed request parameters and plan-bound receipt',async()=>{
@@ -24,22 +25,23 @@ test('wrong task or plan, HTTP failure, abort and missing plan rejected',async()
 
 test('read-only existing table, independent AI rows and historical fingerprints',async()=>{
  const r={source_line:1,sentence_index:0,fingerprint:'d'.repeat(64),AI_ID:'gpt',target_language:'zh-CN',corrected:'Heading',translated:'标题',task_id:taskId,result_sha256:'e'.repeat(64)};
- const value={schema:'ocr2md-transm/v1',state:'ready',task_id:taskId,rows:[r,{...r,AI_ID:'muse'}],stale_rows:[{...r,fingerprint:'f'.repeat(64)}]};
+ const value={schema:'ocr2md-transm/v1',state:'ready',source_rows,task_id:taskId,rows:[r,{...r,AI_ID:'muse'}],stale_rows:[{...r,fingerprint:'f'.repeat(64)}]};
  const loaded=await loadTransm('/book',taskId,{fetcher:async(url,o)=>{
   assert.equal(url,'/labs/lab-transm/api/transm/load?workspace=%2Fbook');assert.equal(o.method,'GET');assert.equal(o.credentials,'same-origin');assert.equal(o.body,undefined);
   return {ok:true,json:async()=>value};
  }});
  assert.deepEqual(loaded.rows.map(x=>[x.AI_ID,x.stale]),[['gpt',false],['muse',false],['gpt',true]]);
+ assert.equal(loaded.comparison.text,'Heding');assert.equal(loaded.comparison.candidate('gpt',1),'Heading');
  assert(Object.isFrozen(loaded.rows)&&Object.isFrozen(loaded.rows[0]));
  for(const v of [{...value,task_id:'c'.repeat(64)},{...value,rows:[r,r]},{...value,state:'missing'}])
   await assert.rejects(loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>v})}));
- const missing=await loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,state:'missing',rows:[],stale_rows:[]})})});
- assert.deepEqual(missing,{state:'missing',taskId,rows:[]});
+ const missing=await loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,state:'missing',source_rows:[],rows:[],stale_rows:[]})})});
+ assert.equal(missing.state,'missing');assert.equal(missing.taskId,taskId);assert.deepEqual(missing.rows,[]);assert.equal(missing.comparison.text,'');
 });
 
 test('discover the authoritative task without preparing or exporting JSON',async()=>{
- const value={schema:'ocr2md-transm/v1',state:'missing',task_id:taskId,rows:[],stale_rows:[]};
+ const value={schema:'ocr2md-transm/v1',state:'missing',source_rows:[],task_id:taskId,rows:[],stale_rows:[]};
  const fetcher=async()=>({ok:true,json:async()=>value});
- assert.deepEqual(await loadTransm('/book',null,{fetcher}),{state:'missing',taskId,rows:[]});
+ const result=await loadTransm('/book',null,{fetcher});assert.equal(result.state,'missing');assert.equal(result.taskId,taskId);assert.deepEqual(result.rows,[]);
  await assert.rejects(loadTransm('/book',null,{fetcher:async()=>({ok:true,json:async()=>({...value,task_id:'bad'})})}));
 });

@@ -217,4 +217,6 @@ def load_results(folder,reader):
                 rows.append(row)
             else:stale.append(row)
         if identity(path)!=ident:raise TranslationError(409,'SQLite 文件已切换')
-        return {'schema':SCHEMA,'state':'ready' if exists else 'missing','task_id':task['task_id'],'rows':rows,'stale_rows':stale}
+        # The original rows belong to the same verified snapshot used above.
+        source_rows=[{k:r[k] for k in ('source_line','sentence_index','raw','protected','translatable')} for r in table['rows']] if exists else []
+        return {'schema':SCHEMA,'state':'ready' if exists else 'missing','task_id':task['task_id'],'rows':rows,'stale_rows':stale,'source_rows':source_rows}

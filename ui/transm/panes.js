@@ -1,0 +1,62 @@
+import {EditorState,StateField,StateEffect} from '@codemirror/state';
+import {EditorView,lineNumbers,Decoration} from '@codemirror/view';
+import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
+import {syntaxHighlighting} from '@codemirror/language';
+import {oneDarkHighlightStyle} from '@codemirror/theme-one-dark';
+import {obsidianMarkdown} from '../obsidian-markdown.js';
+import {obsidianSourceSyntax} from '../obsidian-source-syntax.js';
+import {obsidianHeadingMarkers} from '../obsidian-heading-markers.js';
+const focus=StateEffect.define();
+const focusField=StateField.define({create:()=>Decoration.none,update(value,tr){
+ if(tr.docChanged)value=Decoration.none;
+ for(const e of tr.effects)if(e.is(focus)){
+  if(!e.value){value=Decoration.none;continue;}
+  const {from,to}=e.value,doc=tr.state.doc,marks=[];
+  for(let n=doc.lineAt(from).number;n<=doc.lineAt(Math.max(from,to-1)).number;n++)marks.push(Decoration.line({class:'ocr-sb-active-line'}).range(doc.line(n).from));
+  value=Decoration.set(marks);
+ }
+ return value;
+},provide:f=>EditorView.decorations.from(f)});
+export function mountReadOnly(host,onSelection){
+ let syncing=false,disposed=false;
+ const editor=new EditorView({state:EditorState.create({doc:'',extensions:[
+   EditorState.readOnly.of(true),EditorView.editable.of(false),EditorState.lineSeparator.of('\n'),lineNumbers(),EditorView.lineWrapping,
+   markdown({base:markdownLanguage}),obsidianMarkdown,syntaxHighlighting(oneDarkHighlightStyle,{fallback:true}),obsidianSourceSyntax,obsidianHeadingMarkers,focusField,
+   EditorView.updateListener.of(u=>{if(u.selectionSet&&!syncing&&onSelection){const doc=u.state.doc,pos=u.state.selection.main.head;queueMicrotask(()=>{if(!disposed&&editor.state.doc===doc&&editor.state.selection.main.head===pos)onSelection(pos);});}})
+ ]}),parent:host});
+ function dispatch(spec){syncing=true;try{editor.dispatch(spec);}finally{syncing=false;}}
+ return {setText(text){if(editor.state.doc.toString()!==text)dispatch({changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}});},
+   select(line,scroll=false){const effects=[focus.of(line??null)];if(scroll&&line)effects.push(EditorView.scrollIntoView(line.from,{y:'center'}));dispatch({...(scroll&&line?{selection:{anchor:line.from}}:{}),effects});},
+   layout(){editor.requestMeasure();},dispose(){disposed=true;editor.destroy();}};
+}
+export function reviewCheck(text,aria,reason){
+ const label=document.createElement('label');label.className='sentence-review-check';label.title=reason;
+ const input=document.createElement('input');input.type='checkbox';input.disabled=true;input.setAttribute('aria-label',aria);
+ label.append(input,document.createTextNode(text));return label;
+}
+// Stable outer Dockview panel. Reconcile only its child editors, never remove
+// or reparent a Dockview group when a book or its AI list changes.
+export function mountComparisons(host){
+ let panes=new Map();
+ function sync(ids){
+  const wanted=ids.length?ids:[''];
+  for(const [id,pane] of panes)if(!wanted.includes(id)){pane.editor.dispose();pane.element.remove();panes.delete(id);}
+  for(const id of wanted){
+   if(!panes.has(id)){
+    const element=document.createElement('div');element.className='ocr-source-pane ocr-source-file-source sentence-pane';element.dataset.aiPane=id;
+    const bar=document.createElement('div');bar.className='ocr-source-file-toolbar';
+    const title=document.createElement('span');title.className='sentence-engine-label';title.textContent=id||'AI 比较';
+    bar.append(title,reviewCheck('采用','采用 '+(id||'AI'),'WP07E3 接入仲裁'));
+    const body=document.createElement('div');body.className='ocr-cm-source frame-editor v2-source-session';
+    element.append(bar,body);host.append(element);panes.set(id,{element,editor:mountReadOnly(body)});
+   }
+   // Keep DOM order deterministic, without reparenting existing editors.
+  }
+  const actual=[...host.children];
+  if(actual.some((el,i)=>el.dataset.aiPane!==wanted[i]))for(const id of wanted)host.append(panes.get(id).element);
+ }
+ sync([]);
+ return {sync,show(comparison,line){for(const [id,pane] of panes)pane.editor.setText(id&&comparison&&line?comparison.candidate(id,line.id):'');},
+  layout(){for(const pane of panes.values())pane.editor.layout();},
+  dispose(){for(const pane of panes.values())pane.editor.dispose();panes.clear();}};
+}

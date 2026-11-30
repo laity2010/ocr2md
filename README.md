@@ -27,3 +27,8 @@
 ## WP07D1 · 校译管辖权接管
 
 本州 API /labs/lab-transm/api/transm/{load,preview,import}，沿用 WP06A 原有事务、DDL、联合主键、指纹、预检计划和保护占位符校验。通过待译州公开 GET translation/load 读取经上游核验的只读快照，不导入其 Python 私有包，不 SELECT translation。唯一可写域 transm；上游及答卷均只读。任务 JSON 序列化与回填纯函数复用原协议。新写入入口先核对旧州公开 GET transm/ownership 退役回执（410, owner=lab-transm, state=retired），否则拒绝导入；旧州回退也会使新写入失败关闭，避免双写。WP07D2 退役旧端口及 UI 后发布本州，期间不重建 SQLite。原布局及仲裁未变。
+
+
+## WP07E1R · 校译比较布局
+
+从 WP07D1 49ebd5f 独立构建。参考分句州 c95b739 的左右分组、源码/AG 上下布局、字号与工具栏；Dockview 固定三个分组（左比较、右上源码、右下 AG，默认 60/40），左侧容器内按当前有效 AI_ID 动态创建、释放 CM6，等高排列，多窗不足时可滚动；外层分隔线可调，暂不实现左侧窗间独立拖动。避免 WP07E1 失败候选的动态 Dockview 删除故障。撤除 PDF 和 MD 预览。原文/校译记录取自同一只读核验快照；transm/load 附加 source_rows，不增表或写入接口。AG 当前记录或源码焦点定位原 MDLine，左窗按原保护范围回填，缺答显式标记，旧指纹只留基础表。复用原回填函数、Frame 设置、原 AG 筛选/导入及全局导航。全部/采用控件先禁用，下一航点完成筛选/高亮及采用仲裁。失败归档 878f9f9 仅用于保全证据和验收测试，不作为实现基线。
