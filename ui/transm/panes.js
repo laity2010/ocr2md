@@ -47,6 +47,7 @@ export function mountReadOnly(host,onSelection){
    const changed=editor.state.doc.toString()!==text;
    if(changed||effects.length)dispatch({...(changed?{changes:{from:0,to:editor.state.doc.length,insert:text},selection:{anchor:0}}:{}),effects});
   },
+   replaceText(from,to,text){dispatch({changes:{from,to,insert:text}});},
    select(line,scroll=false){const effects=[focus.of(line??null)];if(scroll&&line)effects.push(EditorView.scrollIntoView(line.from,{y:'center'}));dispatch({...(scroll&&line?{selection:{anchor:line.from}}:{}),effects});},
    layout(){editor.requestMeasure();},dispose(){disposed=true;editor.destroy();}};
 }
@@ -57,7 +58,7 @@ export function reviewCheck(text,aria,reason){
 }
 // Stable outer Dockview panel. Reconcile only its child editors, never remove
 // or reparent a Dockview group when a book or its AI list changes.
-export function mountComparisons(host){
+export function mountComparisons(host,onAdopt){
  let panes=new Map();
  // One legend travels with the first actual AI toolbar on every list change.
  // Use the same classes as CM6 decorations so the swatches cannot drift.
@@ -75,9 +76,11 @@ export function mountComparisons(host){
     const element=document.createElement('div');element.className='ocr-source-pane ocr-source-file-source sentence-pane';element.dataset.aiPane=id;
     const bar=document.createElement('div');bar.className='ocr-source-file-toolbar';
     const title=document.createElement('span');title.className='sentence-engine-label';title.textContent=id||'AI 比较';
-    bar.append(title,reviewCheck('采用','采用 '+(id||'AI'),'WP07E3 接入仲裁'));
+    const check=reviewCheck('采用','采用 '+(id||'AI'),'采用当前 MDLine 的有效非共识校正');
+    const input=check.querySelector('input');input.addEventListener('change',()=>onAdopt?.(id,input.checked));
+    bar.append(title,check);
     const body=document.createElement('div');body.className='ocr-cm-source frame-editor v2-source-session';
-    element.append(bar,body);host.append(element);panes.set(id,{element,editor:mountReadOnly(body)});
+    element.append(bar,body);host.append(element);panes.set(id,{element,input,editor:mountReadOnly(body)});
    }
    // Keep DOM order deterministic, without reparenting existing editors.
   }
@@ -90,7 +93,10 @@ export function mountComparisons(host){
   }
  }
  sync([]);
- return {sync,show(comparison,line){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};pane.editor.setText(display.text,{marks:display.marks});}},
+ return {sync,show(comparison,line,session){for(const [id,pane] of panes){const display=id&&comparison&&line?comparison.candidateDisplay(id,line.id):{text:'',marks:[]};pane.editor.setText(display.text,{marks:display.marks});
+   const state=id&&line&&session?session.state(line.id,id):{enabled:false,checked:false,indeterminate:false};
+   pane.input.disabled=!state.enabled;pane.input.checked=state.checked;pane.input.indeterminate=state.indeterminate;
+  }},
   layout(){for(const pane of panes.values())pane.editor.layout();},
   dispose(){for(const pane of panes.values())pane.editor.dispose();panes.clear();}};
 }

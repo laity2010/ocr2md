@@ -1,6 +1,7 @@
 /** Minimal first-class Frame API: Dockview shell, no CMD/SQL/Media reads or writes. */
 import {createDockview,themeAbyss} from 'dockview';
 import {mountReadOnly,mountComparisons,reviewCheck} from '../transm/panes.js';
+import {createAdoptionSession} from '../translation/adoption-session.js';
 import {AllCommunityModule,ModuleRegistry,createGrid,themeQuartz} from 'ag-grid-community';
 import 'dockview/dist/styles/dockview.css';
 import '../workspace.css';
@@ -53,7 +54,7 @@ function mountEmptyGrid(host,picker,onLocate){
     grid.setGridOption('rowData',rows??[]);
   }};
 }
-function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll){
+function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt){
   const element=document.createElement('div');
   let owned=null;
   if(name==='outline'){
@@ -93,7 +94,7 @@ function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll){
     const redo=document.createElement('button');redo.type='button';redo.id='redo';
     redo.textContent='↷';redo.setAttribute('aria-label','重做');redo.title='没有绑定文档';redo.disabled=true;
     actions.append(undo,redo);
-    const all=reviewCheck('全部','全部','显示完整原文；默认只显示校正分歧');
+    const all=reviewCheck('全部','全部','显示全部最终原句；默认只显示校正分歧');
     resources.all=all.querySelector('input');resources.all.addEventListener('change',()=>onAll(resources.all.checked));
     bar.append(select,actions,all);element.append(bar);
     const body=document.createElement('div');body.className='ocr-cm-source frame-editor v2-source-session';
@@ -101,7 +102,7 @@ function blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll){
     element.append(body);owned=()=>{const resource=mountReadOnly(body,onSelection);resources.source=resource;return resource;};
   }else if(name==='comparison'){
     element.className='transm-comparison-stack';
-    owned=()=>{const resource=mountComparisons(element);resources.comparison=resource;return resource;};
+    owned=()=>{const resource=mountComparisons(element,onAdopt);resources.comparison=resource;return resource;};
   }else throw Error('Unknown Frame pane '+name);
   return {element,init(){if(owned)this.resource=owned();},layout(){this.resource?.layout();},
     dispose(){this.resource?.dispose();}};
@@ -114,24 +115,27 @@ function addPanel(dockview,id,component,title,position){
 // Same outer placement as Sentence: AI left, source upper right, AG lower right.
 export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const resources={};
-  let comparison=null,visible=null,active=null,all=false,sized=false;
+  let comparison=null,session=null,visible=null,active=null,all=false,sized=false;
   function showLine(line,scroll=false){
     active=line?.id??null;resources.source?.select(line,scroll);
-    resources.comparison?.show(comparison,line);
+    resources.comparison?.show(comparison,line,session);
   }
   const onLocate=id=>{const line=visible?.byLine.get(id);if(line)showLine(line,true);};
   const onSelection=pos=>showLine(visible?.at(pos));
-  function render(previous){
-    visible=comparison?.project(all)??null;
-    resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
+  function render(previous,local=false){
+    const old=visible;visible=session?.project(all)??null;
+    const before=local?old?.byLine.get(previous):null,after=local?visible?.byLine.get(previous):null;
+    if(before&&after)resources.source?.replaceText(before.from,before.to,visible.text.slice(after.from,after.to));
+    else resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
     resources.all.checked=all;resources.all.disabled=!comparison;
     const line=visible?.byLine.get(previous)??visible?.lines.find(l=>l.id>=previous)??visible?.lines.at(-1);
-    showLine(previous==null?visible?.lines[0]:line,true);
+    showLine(previous==null?visible?.lines[0]:line,!local);
   }
   function onAll(checked){if(!comparison)return;const previous=active;all=checked;render(previous);}
+  function onAdopt(ai,checked){if(active!==null&&session?.adopt(active,ai,checked))render(active,true);}
   const dockview=createDockview(container,{theme:themeAbyss,
-    createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll)});
-  const source=addPanel(dockview,'source','source','原文');
+    createComponent:({name})=>blankPane(name,onModuleChange,resources,onLocate,onSelection,onAll,onAdopt)});
+  const source=addPanel(dockview,'source','source','最终原句');
   addPanel(dockview,'comparison','comparison','AI 比较',{referencePanel:source,direction:'left'});
   const grid=addPanel(dockview,'outline','outline','翻译表',{referencePanel:source,direction:'below'});
   function activate(){
@@ -141,7 +145,7 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
     resources.comparison?.layout();resources.source?.layout();
   }
   return Object.freeze({setTransmRows(rows,next=null){
-    const previous=active;comparison=next;if(!next)all=false;
+    const previous=active;if(next!==comparison)session=next?createAdoptionSession(next):null;comparison=next;if(!next)all=false;
     resources.comparison?.sync(next?.aiIDs??[]);
     resources.grid?.setTransmRows(rows);
     render(previous);

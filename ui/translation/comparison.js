@@ -47,17 +47,22 @@ export function createComparison(sourceRows,answers){
   }
   return result(r.raw,'original',null,votes.some(value=>value!==undefined&&!eligible(value))?'structure-mismatch':votes.length<2||votes.some(value=>value===undefined)?'incomplete':'disputed');
  }
+ function resolveLine(line,adoptions,from){
+  let end=from;
+  const outputSentences=line.sentences.map(r=>{
+   const resolved=resolveSentence(r.source_line,r.sentence_index,adoptions.get(r.source_line+':'+r.sentence_index)??null);
+   const start=end;end+=resolved.text.length;
+   return {...resolved,from:start,to:end};
+  });
+  return {id:line.id,sourceFrom:line.from,sourceTo:line.to,originalNumber:line.originalNumber,from,to:end,sentences:outputSentences};
+ }
  function finalOutput(adoptions=new Map()){
   if(!(adoptions instanceof Map))throw TypeError('仲裁须为当前快照的句键 Map');
   let markdown='';const outputLines=[];
   for(const line of lines){
-   const from=markdown.length,outputSentences=[];
-   for(const r of line.sentences){
-    const resolved=resolveSentence(r.source_line,r.sentence_index,adoptions.get(r.source_line+':'+r.sentence_index)??null);
-    const start=markdown.length;markdown+=resolved.text;
-    outputSentences.push({...resolved,from:start,to:markdown.length});
-   }
-   outputLines.push({id:line.id,sourceFrom:line.from,sourceTo:line.to,originalNumber:line.originalNumber,from,to:markdown.length,sentences:outputSentences});
+   const output=resolveLine(line,adoptions,markdown.length);
+   markdown+=output.sentences.map(s=>s.text).join('');
+   outputLines.push(output);
   }
   return {text:markdown,lines:outputLines};
  }
@@ -107,18 +112,19 @@ export function createComparison(sourceRows,answers){
   return cachedDisplay.get(ai)??{text:'',marks:[]};
  }
  function candidate(ai,id){return candidateDisplay(ai,id).text;}
- function project(all=false){
+ function project(all=false,adoptions=null){
   let markdown='',physical=0;const visible=[],numbers=[],byLine=new Map();
   for(const line of lines){
    if(!all&&!disputed.has(line.id))continue;
-   const raw=text.slice(line.from,line.to),from=markdown.length;
+   const from=markdown.length,output=adoptions===null?null:resolveLine(line,adoptions,from);
+   const raw=output?output.sentences.map(s=>s.text).join(''):text.slice(line.from,line.to);
    // Gutter numbers reflect the original physical Markdown lines, not
    // the positions of filtered rows. No synthetic newline is appended.
    let number=line.originalNumber;
    if(!numbers.length||markdown.endsWith('\n'))numbers[physical]=number;
    for(let i=0;i<raw.length;i++)if(raw[i]==='\n')numbers[++physical]=++number;
    markdown+=raw;
-   const row={...line,sourceFrom:line.from,from,to:markdown.length};
+   const row={...line,...(output??{}),sourceFrom:line.from,from,to:markdown.length};
    visible.push(row);byLine.set(row.id,row);
   }
   // The projected final LF creates an empty CM line. Do not show a gutter
@@ -132,5 +138,5 @@ export function createComparison(sourceRows,answers){
   }
   return {text:markdown,lines:visible,byLine,numbers,at};
  }
- return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,disputed,project,resolveSentence,finalOutput});
+ return Object.freeze({text,lines,byLine,aiIDs,at,candidate,candidateDisplay,disputed,project,projectFinal:(all=false,adoptions=new Map())=>project(all,adoptions),resolveSentence,finalOutput});
 }

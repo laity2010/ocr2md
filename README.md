@@ -53,3 +53,7 @@
 当前核验快照 createComparison(sourceRows, answers) 增加 resolveSentence(sourceLine, sentenceIndex, adoptedAI=null) 和 finalOutput(adoptions=new Map())。以句为单位：至少两位有效 AI 且全部有完整、结构有效的同一整句校正时自动采用；其余情况采用人工指定的有效答卷，未采用或不可用则沿用 raw。非翻译元素原样输出，旧指纹不投票；保护文本由现有 refill 恢复。为避免破坏 MDLine，改动句首尾空白、换行或换行后缩进的候选不进入最终输出（structure-mismatch），不改写候选或猜测修复。无变化为 original；其余输出标记 consensus/adopted/original 及回退原因。
 
 adoptions 是当前快照的内存 Map，键 source_line:sentence_index，值 AI_ID；未给或移除键即恢复自动规则。跨快照持久化及指纹校验留待仲裁存储航点，不得直接复用旧 Map。finalOutput 返回完整 Markdown、源/输出 MDLine 偏移、原行号及逐句输出偏移/决策，供源码和预览共用；不写数据库，不修改原文、候选、现有筛选或布局。直接测试 node --test tests/transm-final-output.test.mjs，原 comparison/diff/client 测试继续回归。采用按钮、最终源码投影与 MD 预览接线留待后续航点。
+
+## WP07E3B · 最终原句源码及内存采用
+
+createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策及 MDLine 输出位置映射；源码窗改为显示最终原句，默认仍仅显示原始校正分歧 MDLine，「全部」显示完整最终原文，原始物理行号及争议集合不随采用改变。当前 MDLine 的 AI 工具栏「采用」按该 AI 可用的非共识句逐句登记；自动共识不受覆盖；缺答/结构不合规沿用原句。切换 AI 清除该 MDLine 原人工方案，不混搭不同 AI；取消恢复默认规则，其他 MDLine 不变。无可用非共识句时禁用；切换焦点恢复当前行控件状态。createAdoptionSession 仅在同一核验快照内持有内存句键 Map；新的加载快照（刷新、导入、换目录等）清除选择，未写 SQL、localStorage 或上游。单行采用只替换 CM6 当前 MDLine 范围，不重建编辑器、布局或改变原比较颜色。MD 预览、持久化及 Undo/Redo 留待后续航点。直接测试 transm-adoption-session.test.mjs，双浏览器导入回归覆盖采用/切换/取消、全部/争议、焦点及无写入。

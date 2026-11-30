@@ -123,9 +123,27 @@ try{
        }else if(id==='muse'){
          assert.equal(await marks('added','disputed').count(),0);assert.equal(await marks('removed','disputed').count(),0);
        }else assert.equal(await marks('removed','disputed').textContent(),'c');
-       assert(await pane.getByRole('checkbox',{name:'采用 '+id}).isDisabled());
+       assert.equal(await pane.getByRole('checkbox',{name:'采用 '+id}).isDisabled(),false);
      }
      const before=requests.length;
+     const choose=id=>workspace.getByRole('checkbox',{name:'采用 '+id,exact:true});
+     const sourceText=()=>workspace.locator('#editor .cm-line').allTextContents();
+     await choose('gpt').check();
+     assert.deepEqual(await sourceText(),['Heading abc.','']);assert.deepEqual(await gutter(),['2']);
+     assert.equal(await choose('muse').isChecked(),false);
+     await choose('muse').check();
+     assert.deepEqual(await sourceText(),['Heading abc?','']);assert.equal(await choose('gpt').isChecked(),false);
+     await all.check();
+     assert.deepEqual(await sourceText(),['Intro','Heading abc?','Second line.','']);
+     await workspace.locator('#editor .cm-line').nth(2).click();
+     await page.waitForFunction(()=>document.querySelector('[aria-label="采用 gpt"]').disabled);
+     assert.equal(await choose('muse').isChecked(),false);
+     await cells.filter({hasText:'muse'}).click();
+     await page.waitForFunction(()=>document.querySelector('[aria-label="采用 muse"]').checked);
+     await choose('muse').uncheck();
+     assert.deepEqual(await sourceText(),['Intro','Heding! abc?','Second line.','']);
+     await all.uncheck();
+     assert.deepEqual(await sourceText(),['Heding! abc?','']);assert.equal(requests.length,before);
      await all.check();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===4);
      assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Intro','Heding! abc?','Second line.','']);
