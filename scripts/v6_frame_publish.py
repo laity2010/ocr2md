@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import plistlib
+import re
 import sys
 from pathlib import Path
 import shutil
@@ -49,6 +50,23 @@ def fingerprints(folder):
             data=p.read_bytes();files[p.relative_to(folder).as_posix()]=sha(data);total+=len(data)
     return files,total
 
+def update_home_card(html, name, card):
+    """Update only this Lab's registered article, under the publish lock."""
+    pattern=re.compile(r'<article id="'+re.escape(name)+r'">.*?</article>',re.DOTALL)
+    replacement=card.strip()
+    if not pattern.fullmatch(replacement):
+        raise RuntimeError('Invalid Lab home card identity: '+name)
+    matches=list(pattern.finditer(html))
+    if len(matches)>1 or html.count('id="'+name+'"')!=len(matches):
+        raise RuntimeError('Ambiguous Lab home card identity: '+name)
+    if matches:
+        m=matches[0]
+        return html[:m.start()]+replacement+html[m.end():]
+    anchor='    </section>'
+    if html.count(anchor)!=1:
+        raise RuntimeError('Home cards closing tag missing or ambiguous')
+    return html.replace(anchor,card+anchor,1)
+
 def publish(release):
     if ROOT.parent.name == 'labs' and (ROOT.parent.parent / 'main').is_dir():
         gate = ROOT.parent.parent / '.ops/git-gate.py'
@@ -80,10 +98,7 @@ def publish(release):
           files,_=fingerprints(folder)
           if files!=entry['files']:raise RuntimeError('Existing Lab module changed: '+name)
           otherHashes[name]=files
-      html=currentHome.decode('utf-8')
-      if 'id="lab-frame"' not in html:
-          if '</section>' not in html:raise RuntimeError('Home cards closing tag missing')
-          html=html.replace('    </section>',CARD+'    </section>',1)
+      html=update_home_card(currentHome.decode('utf-8'),NAME,CARD)
       homeBytes=html.encode('utf-8')
       sourceFiles,_=fingerprints(source)
       dest=release/NAME

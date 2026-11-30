@@ -4,6 +4,8 @@
 
 本州显示名称「待译工作台」。唯一任务是生产待译句表（translation）及其 sentences.json，包含原句读取、保护占位符、回填清单、翻译 Prompt 和 Google Drive 交接。技术标识 lab-translation、URL、浏览器设置键、SQLite 表名和任务协议均不变。独立校译州 lab-transm 将从已验收 lab-frame 空框另建，负责加载校译结果、transm 管辖、校正与译文仲裁及最终互译输出。当前尚未新建该州；WP06A/BR/C 已验收的 transm 导入及浏览继续可用，接管验收后才撤除原州对应 UI 和写入端口。保持既有数据库及答卷文件原状，不做数据迁移，不在本州继续实现仲裁。下游使用公开只读契约，不直接写入 translation 或上游表。
 
+门户卡片由本州发布器在原统一发布锁内按自身 article ID 添加或更新；保持其他卡片字节不变，门户摘要与 manifest 同步，重复发布幂等。卡片身份重复或结构不明确时拒绝覆盖。
+
 ## 当前可运行基线（WP05A1，继承 WP00–05A）
 
 独立工作树 `experiment/lab-translation`，从已验收的 lab-frame `1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9` 建立；不是旧 `translation-lab` 的覆盖升级，也不是 Main 镜像或晋升候选。公共 Frame 布局和组件契约不变，本州界面接线仅涉及 frame.js/layout.js 及独立校译模块；Vite 精确适配品牌、自动更新身份和本州浏览器设置命名空间。已保存且授权的目录有合法译句表时启动自动进入；否则打开全局设置，未绑定时业务窗格为空，导航只含 settings.json，继承保存、Undo/Redo、Sarasa、目录选择及共享 F02 权限。WP00 不加载或初始化任何书籍 SQL，不生成 trans，不读写正文，不接入 AI。WP04 已撤下 PDF 空白占位及切分控制，原预览窗内切换 Markdown / 翻译 Prompt / JSON（WP05A）。
