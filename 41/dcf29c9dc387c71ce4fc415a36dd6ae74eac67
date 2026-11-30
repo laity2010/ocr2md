@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"5321dc69cb8c4922ad688c8048527d56","branch":"refs/heads/experiment/lab-transm","baseline":"41dcf29c9dc387c71ce4fc415a36dd6ae74eac67","event":"START","utc":"2026-11-30T11:47:35.567175+00:00","wp":"WP07E3A","goal":"最终原句纯派生API：至少两位完整有效AI整句一致自动采用，分歧或缺答可人工按句选择，未选回原句；保留保护元素及换行，旧指纹不投票；不变更布局、筛选、SQL、上游数据或现有UI","retrospective":false}
