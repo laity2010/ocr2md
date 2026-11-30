@@ -22,11 +22,11 @@ try{
    page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.includes('/api/')&&!p.startsWith('/labs/lab-frame/api/workspace-io/')&&!p.startsWith('/labs/lab-transm/api/transm/'))forbidden.push(p);});
    let denied=false,failImport=true,hold=null;
    const task=path=>createHash('sha256').update(path).digest('hex');
-   const base=path=>({source_line:2,sentence_index:0,AI_ID:'gpt',corrected:'Heading\n',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
-   const source_rows=[{source_line:1,sentence_index:0,raw:'Intro\n',translatable:false,protected:[]},{source_line:2,sentence_index:0,raw:'Heding\n',translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
+   const base=path=>({source_line:2,sentence_index:0,AI_ID:'gpt',corrected:'Heading abc.\n',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
+   const source_rows=[{source_line:1,sentence_index:0,raw:'Intro\n',translatable:false,protected:[]},{source_line:2,sentence_index:0,raw:'Heding! abc?\n',translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Second line.\n',translatable:true,protected:[]}];
    const saved=new Map();
-   const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse',corrected:'Heding\n'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
-   saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse',corrected:'Heding\n'},{...base('/demo/books/c'),AI_ID:'grok',corrected:'Hedng\n'}]});
+   const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse',corrected:'Heading abc?\n'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
+   saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse',corrected:'Heading abc?\n'},{...base('/demo/books/c'),AI_ID:'grok',corrected:'Heading ab?\n'}]});
    await page.route('**/labs/lab-frame/api/workspace-io/session',r=>r.fulfill({json:{authorized:true}}));
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
    await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
@@ -86,7 +86,7 @@ try{
      await page.waitForFunction(()=>document.querySelector('#workspace .ag-row-selected [col-id="AI_ID"]')?.textContent==='muse');
      const all=workspace.getByRole('checkbox',{name:'全部',exact:true});
      assert.equal(await all.isChecked(),false);assert.equal(await all.isDisabled(),false);
-     assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Heding','']);
+     assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Heding! abc?','']);
      const gutter=()=>workspace.locator('#editor .cm-lineNumbers .cm-gutterElement').evaluateAll(nodes=>nodes.filter(n=>n.style.visibility!=='hidden').map(n=>n.textContent).filter(Boolean));
      assert.deepEqual(await gutter(),['2']);
      assert.equal(await workspace.locator('.dv-content-container').count(),3);
@@ -103,21 +103,31 @@ try{
      assert(Math.max(...layout.ai.map(r=>r.height))-Math.min(...layout.ai.map(r=>r.height))<20,JSON.stringify(layout));
      for(const id of ids){
        const pane=workspace.locator('[data-ai-pane="'+id+'"]');
-       if(id==='gpt'){assert.equal(await pane.locator('.transm-correction-added').textContent(),'a');assert.equal((await pane.locator('.cm-content').innerText()).trim(),'Heading');}
-       else if(id==='muse'){assert.equal(await pane.locator('.transm-correction-added,.transm-correction-removed').count(),0);assert.equal((await pane.locator('.cm-content').innerText()).trim(),'Heding');}
-       else{assert.equal(await pane.locator('.transm-correction-removed').textContent(),'i');}
+       const marks=(kind,state)=>pane.locator('.transm-correction-'+kind+'.transm-correction-'+state);
+       assert.equal(await marks('added','agreed').textContent(),'a');
+       assert.equal(await marks('removed','agreed').textContent(),'!');
+       assert.equal(await marks('added','agreed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(65, 99, 66)');
+       assert.equal(await marks('removed','agreed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(87, 60, 57)');
+       if(id==='gpt'){
+         assert.equal(await marks('added','disputed').textContent(),'.');
+         assert.equal(await marks('removed','disputed').textContent(),'?');
+         assert.equal(await marks('added','disputed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(116, 96, 44)');
+         assert.equal(await marks('removed','disputed').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(99, 80, 120)');
+       }else if(id==='muse'){
+         assert.equal(await marks('added','disputed').count(),0);assert.equal(await marks('removed','disputed').count(),0);
+       }else assert.equal(await marks('removed','disputed').textContent(),'c');
        assert(await pane.getByRole('checkbox',{name:'采用 '+id}).isDisabled());
      }
      const before=requests.length;
      await all.check();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===4);
-     assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Intro','Heding','Second line.','']);
+     assert.deepEqual(await workspace.locator('#editor .cm-line').allTextContents(),['Intro','Heding! abc?','Second line.','']);
      assert.deepEqual(await gutter(),['1','2','3','4']);
      await workspace.locator('#editor .cm-line').nth(2).click();
      await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-content')].every(el=>el.textContent.includes('缺失句')));
      assert.equal(await workspace.locator('[data-ai-pane] .transm-correction-added,[data-ai-pane] .transm-correction-removed').count(),0);
      await cells.filter({hasText:'muse'}).click();
-     await page.waitForFunction(()=>document.querySelector('[data-ai-pane="gpt"] .cm-content')?.textContent.includes('Heading'));
+     await page.waitForFunction(()=>document.querySelector('[data-ai-pane="gpt"] .transm-correction-added.transm-correction-agreed')?.textContent==='a');
      await all.uncheck();
      await page.waitForFunction(()=>document.querySelectorAll('#editor .cm-line').length===2);
      assert.deepEqual(await gutter(),['2']);assert.equal(requests.length,before);

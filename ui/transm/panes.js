@@ -19,14 +19,14 @@ const focusField=StateField.define({create:()=>Decoration.none,update(value,tr){
 },provide:f=>EditorView.decorations.from(f)});
 const setDiff=StateEffect.define();
 class RemovedText extends WidgetType{
- constructor(text){super();this.text=text;}
- eq(other){return this.text===other.text;}
- toDOM(){const el=document.createElement('span');el.className='transm-correction-removed';el.textContent=this.text.replaceAll('\n','↵');el.title='删除：'+this.text;el.setAttribute('aria-label','删除：'+this.text);return el;}
+ constructor(text,agreed){super();this.text=text;this.agreed=agreed;}
+ eq(other){return this.text===other.text&&this.agreed===other.agreed;}
+ toDOM(){const el=document.createElement('span');el.className='transm-correction-removed '+(this.agreed?'transm-correction-agreed':'transm-correction-disputed');el.textContent=this.text.replaceAll('\n','↵');el.title=(this.agreed?'一致删除：':'分歧删除：')+this.text;el.setAttribute('aria-label',el.title);return el;}
 }
 const diffField=StateField.define({create:()=>Decoration.none,update(value,tr){
  if(tr.docChanged)value=Decoration.none;
  for(const e of tr.effects)if(e.is(setDiff)){
-  const marks=e.value.map(m=>m.kind==='added'?Decoration.mark({class:'transm-correction-added'}).range(m.from,m.to):Decoration.widget({widget:new RemovedText(m.text),side:-1}).range(m.pos));
+  const marks=e.value.map(m=>m.kind==='added'?Decoration.mark({class:'transm-correction-added '+(m.agreed?'transm-correction-agreed':'transm-correction-disputed'),attributes:{title:m.agreed?'一致增加':'分歧增加'}}).range(m.from,m.to):Decoration.widget({widget:new RemovedText(m.text,m.agreed),side:-1}).range(m.pos));
   value=Decoration.set(marks,true);
  }
  return value;

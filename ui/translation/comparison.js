@@ -1,5 +1,5 @@
 import {template,refill} from './refill.js';
-import {correctionDiff} from './correction-diff.js';
+import {correctionConsensus} from './correction-diff.js';
 // Ephemeral projection only: original text and current answers are immutable.
 export function createComparison(sourceRows,answers){
  const lines=[],byLine=new Map(),sentences=new Map(),byAI=new Map();
@@ -45,20 +45,28 @@ export function createComparison(sourceRows,answers){
    if(new Set(actual).size>1&&actual.some(v=>v!==r.raw)){disputed.add(line.id);break;}
   }
  }
+ // Compute all AI votes together, only for the currently focused MDLine.
+ // Reuse this projection across its panes; never accumulate a book-wide diff cache.
+ let cachedLine=null,cachedDisplay=null;
  function candidateDisplay(ai,id){
   const line=byLine.get(id);if(!line)return {text:'',marks:[]};
-  const map=byAI.get(ai);let text='';const marks=[];
-  for(const r of line.sentences){
-   const answer=r.translatable?map?.get(r.source_line+':'+r.sentence_index):undefined;
-   if(answer!==undefined){
-    const offset=text.length;
-    for(const mark of correctionDiff(r.raw,answer)){
-     marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
+  if(cachedLine!==line){
+   const displays=new Map(aiIDs.map(id=>[id,{text:'',marks:[]}]));
+   for(const r of line.sentences){
+    const key=r.source_line+':'+r.sentence_index;
+    const answers=aiIDs.map(ai=>r.translatable?byAI.get(ai).get(key):undefined);
+    const consensus=r.translatable?correctionConsensus(r.raw,answers):[];
+    for(const [i,id] of aiIDs.entries()){
+     const display=displays.get(id),answer=answers[i],offset=display.text.length;
+     if(answer!==undefined){
+      for(const mark of consensus[i])display.marks.push(mark.kind==='added'?{...mark,from:mark.from+offset,to:mark.to+offset}:{...mark,pos:mark.pos+offset});
+      display.text+=answer;
+     }else display.text+=r.translatable?'〔缺失句 '+r.sentence_index+'〕':r.raw;
     }
-    text+=answer;
-   }else text+=r.translatable?'〔缺失句 '+r.sentence_index+'〕':r.raw;
+   }
+   cachedLine=line;cachedDisplay=displays;
   }
-  return {text,marks};
+  return cachedDisplay.get(ai)??{text:'',marks:[]};
  }
  function candidate(ai,id){return candidateDisplay(ai,id).text;}
  function project(all=false){

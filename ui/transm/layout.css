@@ -27,3 +27,6 @@
 /* Character changes only, not whole-sentence tint; deletion is a view widget. */
 #workspace .transm-correction-added{background:#416342;color:#d9ffc0;border-radius:2px;font-weight:600;box-decoration-break:clone}
 #workspace .transm-correction-removed{background:#573c39;color:#e69875;text-decoration:line-through;border-radius:2px;white-space:pre-wrap}
+
+#workspace .transm-correction-added.transm-correction-disputed{background:#74602c;color:#ffe6a0}
+#workspace .transm-correction-removed.transm-correction-disputed{background:#635078;color:#ead7ff}

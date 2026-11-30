@@ -35,3 +35,14 @@ test('only same-sentence actual current disagreement, exact MDLine projection an
  const missing=v.candidateDisplay('b',5);assert(missing.text.includes('缺失句 1'));assert(missing.marks.every(m=>m.kind==='removed'?m.pos<=2:m.to<=2));
  assert.equal(createComparison(src,[]).project().text,'');
 });
+
+test('consensus is per sentence, missing and historical answers do not vote',()=>{
+ const source=[{source_line:1,sentence_index:0,raw:'Heding! abc? ',translatable:true,protected:[]},{source_line:1,sentence_index:1,raw:'Bad.\n',translatable:true,protected:[]}];
+ const r=(AI_ID,sentence_index,corrected,stale=false)=>({source_line:1,sentence_index,AI_ID,corrected,stale});
+ const v=createComparison(source,[r('gpt',0,'Heading abc. '),r('muse',0,'Heading abc? '),r('old',0,'Heading abc. ',true),r('gpt',1,'Good.\n'),r('muse',1,'Good.\n',true)]);
+ assert.deepEqual(v.aiIDs,['gpt','muse']);
+ assert.deepEqual(v.candidateDisplay('gpt',1).marks.slice(0,4).map(m=>m.agreed),[true,true,false,false]);
+ assert(v.candidateDisplay('gpt',1).marks.slice(4).every(m=>!m.agreed));
+ assert.equal(v.candidateDisplay('muse',1).text,'Heading abc? 〔缺失句 1〕');
+ assert.deepEqual([...v.disputed],[1]);
+});
