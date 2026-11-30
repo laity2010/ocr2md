@@ -23,6 +23,8 @@ export function createFrameSettingsIO(storage=localStorage,labName='lab-frame',
         const data=JSON.parse(content);
         if(data?.settings&&typeof data.settings==='object'&&!Array.isArray(data.settings)){
           data.settings['runtime.workDirectory']=workDirectoryRecord();
+          // Retire only the former translation mode; keep both links and all other values.
+          if(labName==='lab-translation')delete data.settings['translation.handoffMode'];
           return JSON.stringify(data,null,2)+'\n';
         }
       }catch{}
@@ -66,6 +68,10 @@ export function createFrameSettingsIO(storage=localStorage,labName='lab-frame',
         if(validated?.path!==selected)throw Error('资料目录未经服务器授权');
       }
       if(!storage)throw Error('本地设置存储不可用');
+      if(labName==='lab-translation'&&Object.hasOwn(parsed.settings,'translation.handoffMode')){
+        delete parsed.settings['translation.handoffMode'];
+        text=JSON.stringify(parsed,null,2)+'\n';
+      }
       storage.setItem(KEY,text);
     },
   });

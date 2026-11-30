@@ -11,6 +11,7 @@ import {createHash} from 'node:crypto';
 import {createServer} from 'node:net';
 import {readFileSync} from 'node:fs';
 const crossFilterOnly=process.argv.includes('--cross-filter');
+const driveOnly=process.argv.includes('--drive-only');
 // Use a private loopback port; a timed-out prior preview must not serve this test.
 const socket=createServer();
 await new Promise((resolve,reject)=>{socket.once('error',reject);socket.listen(0,'127.0.0.1',resolve);});
@@ -104,6 +105,56 @@ try{
     await page.waitForFunction(path=>document.querySelector('[aria-label="当前资料目录"]')?.value===path,path);
    }
    async function bind(path,status='尚无译句表'){await adopt(path);await waitStatus(status);assert.equal(probes.at(-1),path);}
+   async function verifyDriveSettings(){
+     const prompt=workspace.locator('.translation-prompt-editor');
+     const copyButton=workspace.getByRole('button',{name:'复制 Prompt 到剪贴板',exact:true});
+     const settingRow=key=>settings.locator('.ag-row [col-id="keyName"]').filter({hasText:new RegExp('^'+key+'$')});
+     const inputControl=settings.getByLabel('Google Drive 输入文件链接',{exact:true});
+     const directoryControl=settings.getByLabel('Google Drive 交付目录链接',{exact:true});
+     const copy=async()=>{
+       await workspace.locator('.ocr-preview-mode').selectOption('prompt');
+       await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
+       return page.evaluate(()=>window.__promptClipboard.writes.at(-1));
+     };
+     const toSettings=async()=>{await chooseNav(workspace,'settings');await waitStatus('已有译句表');};
+     const toTable=async()=>{await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});};
+     const enter=async(key,control,value)=>{await settingRow(key).click();await control.fill(value);await control.press('Tab');};
+     await toSettings();
+     assert.equal(await settingRow('handoffMode').count(),0);
+     assert.equal(await settings.getByLabel('任务交接方式',{exact:true}).count(),0);
+     assert.equal(await settingRow('driveInput').count(),1);assert.equal(await settingRow('driveDirectory').count(),1);
+     await toTable();const blocked=await copy();
+     assert(blocked.includes('不可执行'));assert(!blocked.includes('input_json:'));assert(!blocked.includes('result_json:'));
+     await toSettings();
+     await enter('driveInput',inputControl,driveInput);await enter('driveDirectory',directoryControl,driveParent);
+     await settings.locator('#settings-undo').click();assert.equal(await directoryControl.inputValue(),'');
+     await settings.locator('#settings-redo').click();assert.equal(await directoryControl.inputValue(),driveParent);
+     const beforeSave=JSON.parse(await page.evaluate(()=>localStorage.getItem('ocr2md.lab-translation.settings.json.v1')));
+     assert.notEqual(beforeSave.settings['translation.driveDirectory']?.value,driveParent);
+     await page.locator('#global-save').click();
+     await page.waitForFunction(({input,dir})=>{const s=JSON.parse(localStorage.getItem('ocr2md.lab-translation.settings.json.v1')).settings;return s['workspace.dataDirectory'].value==='/demo/books/d'&&!Object.hasOwn(s,'translation.handoffMode')&&s['translation.driveInput'].value===input&&s['translation.driveDirectory'].value===dir;},{input:driveInput,dir:driveParent});
+     await waitStatus('已有译句表');await page.reload({waitUntil:'domcontentloaded'});await workspace.waitFor({state:'visible'});
+     assert.equal(loads.at(-1),'/demo/books/d');
+     const driveCopy=await copy();
+     assert(driveCopy.includes(driveInput));assert(driveCopy.includes(driveParent));assert(driveCopy.includes('result_filename: "AI_ID.json"'));assert(driveCopy.includes('尚未核验 Drive 文件内容'));assert(!driveCopy.includes('/demo/books/d/trans/sentences.json'));
+     await toSettings();await bind('/demo/books/b','已有译句表');await toTable();
+     const newTaskCopy=await copy();
+     assert(newTaskCopy.includes(driveInput));assert(newTaskCopy.includes(JSON.parse((await createTranslationJSON(persisted.get('/demo/books/b'))).text).task_id));assert(!newTaskCopy.includes(JSON.parse((await createTranslationJSON(longPrepared)).text).task_id));
+     await toSettings();await enter('driveDirectory',directoryControl,'');await toTable();
+     const noFallback=await copy();
+     assert(noFallback.includes('不可执行'));assert(!noFallback.includes('input_json:'));assert(!noFallback.includes('result_json:'));assert(!noFallback.includes('/demo/books/b/trans/'));
+     assert.equal(fileReads,0,'no auxiliary workspace file reads');
+     assert.deepEqual(errors,[]);
+     console.log('TRANSLATION_DRIVE_ONLY_BROWSER_PASS',name,'two settings, no mode, undo/redo, explicit save/reload, current task, missing link blocks, no local fallback');
+   }
+   if(driveOnly){
+     persisted.set('/demo/books/b',prepared);
+     await bind('/demo/books/d','已有译句表');await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});
+     // First explicit save supplies a baseline for the undo/redo and save checks.
+     await chooseNav(workspace,'settings');await waitStatus('已有译句表');await page.locator('#global-save').click();await waitStatus('已有译句表');
+     await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});
+     await verifyDriveSettings();continue;
+   }
    await bind('/demo/books/a');assert.equal(reads.length,0);assert.equal(prepCalls.length,0);assert.equal(await tableOption(settings).count(),0);
    assert.equal(await nav(settings).locator('optgroup[label="SQL"] option:enabled').count(),0);
    await page.locator('#global-save').click();await page.waitForFunction(()=>localStorage.getItem('ocr2md.lab-translation.settings.json.v1')?.includes('/demo/books/a'));await waitStatus('尚无译句表');
@@ -178,12 +229,12 @@ try{
    assert.equal(await page.evaluate(key=>localStorage.getItem(key),promptKey),null);
    const promptGutter=scope=>scope.locator('.cm-gutters').evaluate(el=>{const c=getComputedStyle(el);return [c.backgroundColor,c.color,c.borderRightColor,c.borderRightWidth,c.fontFamily,c.fontSize];});
    assert.deepEqual(await promptGutter(prompt),await promptGutter(source));
-   const showPromptParams=async(path)=>{
+   const showPromptParams=async(path=null)=>{
      await prompt.locator('.cm-scroller').evaluate(el=>el.scrollTop=el.scrollHeight);
-     await page.waitForFunction(path=>[...document.querySelectorAll('.translation-prompt-editor .cm-line')].some(el=>el.textContent.includes('input_json: '+JSON.stringify(path))),path);
+     await page.waitForFunction(path=>[...document.querySelectorAll('.translation-prompt-editor .cm-line')].some(el=>el.textContent.includes(path?'input_json: '+JSON.stringify(path):'input_status: "不可执行')),path);
    };
-   await showPromptParams('/demo/books/b/trans/sentences.json');
-   const paramLine=prompt.locator('.cm-line').filter({hasText:'input_json:'});
+   await showPromptParams();
+   const paramLine=prompt.locator('.cm-line').filter({hasText:'task_id:'});
    const paramBefore=await paramLine.textContent();
    await paramLine.click();await page.keyboard.insertText('WP05A3_FORBIDDEN');
    assert.equal(await paramLine.textContent(),paramBefore);
@@ -245,8 +296,8 @@ try{
    await exportButton.click();await waitStatus('JSON 已导出');
    assert.equal(exported.get('/demo/books/b'),expectedJSON.text);
    assert.equal(exports.at(-1).workspace,'/demo/books/b');assert.equal(browserDownloads,0);
-   await mode.selectOption('prompt');await showPromptParams('/demo/books/b/trans/sentences.json');
-   assert.match(await prompt.locator('.cm-line').filter({hasText:'input_status:'}).textContent(),/回读验证一致/);
+   await mode.selectOption('prompt');await showPromptParams();
+   assert.match(await prompt.locator('.cm-line').filter({hasText:'input_status:'}).textContent(),/不可执行/);
    await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
    const savedBody=await page.evaluate(key=>localStorage.getItem(key),promptKey);
    assert.equal(await page.evaluate(()=>window.__promptClipboard.writes.at(-1)),savedBody+createPromptParameters(expectedJSON,'/demo/books/b',true));
@@ -254,8 +305,8 @@ try{
    exportConflict=true;await exportButton.click();await waitStatus('JSON 导出失败');
    assert.equal(exported.get('/demo/books/b'),expectedJSON.text);
    exportConflict=false;
-   await mode.selectOption('prompt');await showPromptParams('/demo/books/b/trans/sentences.json');
-   assert.match(await prompt.locator('.cm-line').filter({hasText:'input_status:'}).textContent(),/尚未核验/);
+   await mode.selectOption('prompt');await showPromptParams();
+   assert.match(await prompt.locator('.cm-line').filter({hasText:'input_status:'}).textContent(),/不可执行/);
    await prompt.locator('.cm-scroller').evaluate(el=>el.scrollTop=0);
    await mode.selectOption('json');
    // WP05A2: reuse exact source gutter styles, and sync by compound identity.
@@ -421,7 +472,7 @@ try{
    await selectedLong.waitFor();assert.match(await selectedLong.textContent(),/ROW_0[4-6]\d/);
    await page.waitForFunction(()=>{const el=document.querySelector('.translation-focus-json'),sc=el?.closest('.cm-scroller');if(!sc)return false;const a=el.getBoundingClientRect(),b=sc.getBoundingClientRect();return a.bottom>b.top&&a.top<b.bottom;});
    await workspace.locator('.ocr-preview-mode').selectOption('prompt');
-   await showPromptParams('/demo/books/d/trans/sentences.json');
+   await showPromptParams();
    await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
    assert.equal(await page.evaluate(()=>window.__promptClipboard.writes.at(-1)),savedBody+createPromptParameters(await createTranslationJSON(longPrepared),'/demo/books/d'));
    console.log('TRANSLATION_WP05A5_BROWSER_PASS',name,'copy entire live Prompt, parameters, unsaved draft, rejection, history, current workspace');
@@ -438,47 +489,7 @@ try{
    assert.equal(await tableOption(settings).count(),0);await count(0);assert.equal((await source.locator('.cm-content').textContent()).trim(),'');
    denied=true;await bind('/demo/books/d','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="SQL"]').count(),0);
    denied=false;await bind('/demo/books/d','已有译句表');await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});assert.equal(prepCalls.length,3);
-   // Actual existing Settings UI / CM6 owns all three exchange values.
-   await chooseNav(workspace,'settings');await waitStatus('已有译句表');
-   const settingRow=key=>settings.locator('.ag-row [col-id="keyName"]').filter({hasText:new RegExp('^'+key+'$')});
-   const modeControl=settings.getByLabel('任务交接方式',{exact:true});
-   const inputControl=settings.getByLabel('Google Drive 输入文件链接',{exact:true});
-   const directoryControl=settings.getByLabel('Google Drive 交付目录链接',{exact:true});
-   await settingRow('handoffMode').click();await modeControl.selectOption('Google Drive');
-   await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});
-   await workspace.locator('.ocr-preview-mode').selectOption('prompt');await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
-   const blocked=await page.evaluate(()=>window.__promptClipboard.writes.at(-1));
-   assert(blocked.includes('不可执行'));assert(!blocked.includes('input_json:'));assert(!blocked.includes('result_json:'));
-   await chooseNav(workspace,'settings');await waitStatus('已有译句表');
-   await settingRow('driveInput').click();await inputControl.fill(driveInput);await inputControl.press('Tab');
-   await settingRow('driveDirectory').click();await directoryControl.fill(driveParent);await directoryControl.press('Tab');
-   await settings.locator('#settings-undo').click();assert.equal(await directoryControl.inputValue(),'');
-   await settings.locator('#settings-redo').click();assert.equal(await directoryControl.inputValue(),driveParent);
-   const beforeSave=JSON.parse(await page.evaluate(()=>localStorage.getItem('ocr2md.lab-translation.settings.json.v1')));
-   assert.equal(beforeSave.settings['translation.handoffMode'].value,'本机');
-   await page.locator('#global-save').click();
-   await page.waitForFunction(({input,dir})=>{const s=JSON.parse(localStorage.getItem('ocr2md.lab-translation.settings.json.v1')).settings;return s['workspace.dataDirectory'].value==='/demo/books/d'&&s['translation.handoffMode'].value==='Google Drive'&&s['translation.driveInput'].value===input&&s['translation.driveDirectory'].value===dir;},{input:driveInput,dir:driveParent});
-   await waitStatus('已有译句表');
-   await page.reload({waitUntil:'domcontentloaded'});await workspace.waitFor({state:'visible'});
-   assert.equal(loads.at(-1),'/demo/books/d');
-   await workspace.locator('.ocr-preview-mode').selectOption('prompt');await showPromptParams(driveInput);
-   await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
-   const driveCopy=await page.evaluate(()=>window.__promptClipboard.writes.at(-1));
-   assert(driveCopy.includes(driveInput));assert(driveCopy.includes(driveParent));assert(driveCopy.includes('result_filename: "AI_ID.json"'));assert(driveCopy.includes('尚未核验 Drive 文件内容'));assert(!driveCopy.includes('/demo/books/d/trans/sentences.json'));
-   await chooseNav(workspace,'settings');await waitStatus('已有译句表');
-   await bind('/demo/books/b','已有译句表');await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});
-   await workspace.locator('.ocr-preview-mode').selectOption('prompt');await showPromptParams(driveInput);
-   await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
-   const newTaskCopy=await page.evaluate(()=>window.__promptClipboard.writes.at(-1));
-   assert(newTaskCopy.includes(driveInput));assert(newTaskCopy.includes(JSON.parse((await createTranslationJSON(persisted.get('/demo/books/b'))).text).task_id));assert(!newTaskCopy.includes(JSON.parse((await createTranslationJSON(longPrepared)).text).task_id));
-   await chooseNav(workspace,'settings');await waitStatus('已有译句表');
-   await settingRow('handoffMode').click();await modeControl.selectOption('本机');
-   await chooseNav(settings,'translation');await workspace.waitFor({state:'visible'});
-   await workspace.locator('.ocr-preview-mode').selectOption('prompt');await showPromptParams('/demo/books/b/trans/sentences.json');
-   await copyButton.click();await waitStatus('完整 Prompt 已复制到剪贴板');
-   assert(!(await page.evaluate(()=>window.__promptClipboard.writes.at(-1))).includes(driveInput));
-   assert.equal(fileReads,0,'no auxiliary workspace file reads');
-   console.log('TRANSLATION_WP05A7_BROWSER_PASS',name,'global Settings controls, undo/redo, explicit save, reload, current task identity, mode switch, no auxiliary read');
+   await verifyDriveSettings();
    console.log('TRANSLATION_WP05A1_BROWSER_PASS',name,'SQL group modal, cancel/keyboard/touch, no fake table, GET-only restore and switching, no automatic POST, stale/denied/late cleared',JSON.stringify({loads,prepCalls:prepCalls.length}));
    console.log('TRANSLATION_WP04_BROWSER_PASS' ,name,'three panes, independent Prompt, undo/redo, save/reload, reading preserved');
    console.log('TRANSLATION_WP04F1_BROWSER_PASS',name,'one init, one table, raw/text/refill, filter, stale refusal, source/preview and Prompt preserved');

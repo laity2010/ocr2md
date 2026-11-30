@@ -86,3 +86,25 @@ test('Frame data directory bind is separate, persisted only on Save, and server-
   assert.equal(JSON.parse((await io.readSnapshot()).text).settings['workspace.dataDirectory'].value,
     '/approved/collection');
 });
+
+
+test("translation retires only legacy handoff mode without implicit write or loss of Drive links",async()=>{
+  const key="ocr2md.lab-translation.settings.json.v1",store=memory();
+  const io=createFrameSettingsIO(store,"lab-translation");
+  const old=JSON.parse((await io.readSnapshot()).text);
+  old.settings["translation.handoffMode"]={value:"本机",range:{kind:"select",options:["本机","Google Drive"]}};
+  old.settings["translation.driveInput"]={value:"https://drive.google.com/file/d/testInput/view"};
+  old.settings["translation.driveDirectory"]={value:"https://drive.google.com/drive/folders/testParent"};
+  old.settings["other.setting"]={value:"keep"};
+  const saved=JSON.stringify(old);store.setItem(key,saved);
+  const snap=await io.readSnapshot(),next=JSON.parse(snap.text);
+  assert(!Object.hasOwn(next.settings,"translation.handoffMode"));
+  assert.equal(store.getItem(key),saved);
+  for(const k of ["translation.driveInput","translation.driveDirectory","other.setting"])assert.deepEqual(next.settings[k],old.settings[k]);
+  next.settings["translation.handoffMode"]=old.settings["translation.handoffMode"];
+  await io.saveSnapshot({text:JSON.stringify(next),etag:snap.etag});
+  assert(!Object.hasOwn(JSON.parse(store.getItem(key)).settings,"translation.handoffMode"));
+  assert.equal(JSON.parse(store.getItem(key)).settings["translation.driveInput"].value,old.settings["translation.driveInput"].value);
+  store.setItem(KEY,saved);
+  assert(Object.hasOwn(JSON.parse((await createFrameSettingsIO(store).readSnapshot()).text).settings,"translation.handoffMode"));
+});

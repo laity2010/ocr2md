@@ -76,23 +76,23 @@ JSON 只读 CM6 复用源码窗 ocr-cm-source 行号、字体及 Everforest 配�
 
 ## WP05A3 · Prompt 样式及本次任务参数
 
-Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码着色及标题标记，独立编辑与 Undo/Redo 保留。既有本浏览器 Prompt 用户草稿原样加载，不强行替换旧文本；新增默认任务书引用文末自动参数。createPromptParameters(artifact,workspace) 以唯一当前 JSON 导出及授权资料目录派生 input_json（资料目录/trans/sentences.json；WP05A4 直接导出并回读核验）、input_status、target_language、task_id、source_sha256、sentence_sha256、schema、sentence_count、AI_ID、result_json（资料目录/trans/AI_ID.json）。参数来自当前 JSON，不另设目标语言权威；目标语言当前仍为 zh-CN，正式配置及落盘留 WP05B。不得声称路径已有文件或自动写入。参数区在同一 CM6 文档末尾只读，复制/getPromptText 得到完整任务书，显式保存只存用户正文，参数切换不进入历史或修改草稿 dirty 状态。无有效表/换目录/授权失败立即清除旧参数。直接测试及双浏览器覆盖样式、当前路径、参数区拒绝编辑、草稿保存、切换更新及既有 Prompt/JSON 回归。
+Prompt CM6 与只读源码窗复用 ocr-cm-source、Everforest、Markdown 源码着色及标题标记，独立编辑与 Undo/Redo 保留。既有本浏览器 Prompt 用户草稿原样加载，不强行替换旧文本；新增默认任务书引用文末自动参数。createPromptParameters(artifact,workspace) 以当前 JSON 导出派生任务身份、摘要、语言、句数及 AI_ID；WP05A9 后 input_json、output_directory 仅来自全局 Drive 链接，缺失则明确不可执行。参数来自当前 JSON，不另设目标语言权威；目标语言当前仍为 zh-CN，正式配置及落盘留 WP05B。不得声称路径已有文件或自动写入。参数区在同一 CM6 文档末尾只读，复制/getPromptText 得到完整任务书，显式保存只存用户正文，参数切换不进入历史或修改草稿 dirty 状态。无有效表/换目录/授权失败立即清除旧参数。直接测试及双浏览器覆盖样式、当前路径、参数区拒绝编辑、草稿保存、切换更新及既有 Prompt/JSON 回归。
 
 ## WP05A4 · JSON 直接导出至 input_json
 
-现有「导出 JSON」按钮不再触发浏览器下载，而是 POST translation/export（仅工作目录与当前预览 UTF-8 SHA-256）。后端复用 F02 授权及固定目录/普通文件安全端口，只读重新核验已保存译句和上游句表，按同一 ocr2md-trans/v1 字节协议校验 SHA-256；匹配后只允许创建当前资料目录 trans/sentences.json（必要时创建固定 trans 目录），回读验证完整内容及摘要。已存在相同文件幂等复用；不同内容拒绝覆盖、保留旧任务与其他 AI 文件，不提供重建或删除操作。拒绝符号/硬链接及任意客户端输出路径，沿用公共文件服务 8 MiB 上限。Prompt 的 input_json 与前端验收路径共享同一函数，input_status 仅在本会话当前任务收到匹配回读凭证后标记已验证；刷新后再次点击可重新核验，不冒称文件已写入。目录切换/任务变化时清除状态，迟到结果不污染新目录。用户正文、JSON 预览/格式/定位、SQL、AG 与其他州数据不变。直接测试包含跨语言字节一致、真实隔离文件、冲突和权限；双浏览器验证固定路径、回读状态、无浏览器下载、筛选不影响导出。目标语言设置及 prompt.md 落盘留 WP05B。
+现有「导出 JSON」按钮不再触发浏览器下载，而是 POST translation/export（仅工作目录与当前预览 UTF-8 SHA-256）。后端复用 F02 授权及固定目录/普通文件安全端口，只读重新核验已保存译句和上游句表，按同一 ocr2md-trans/v1 字节协议校验 SHA-256；匹配后只允许创建当前资料目录 trans/sentences.json（必要时创建固定 trans 目录），回读验证完整内容及摘要。已存在相同文件幂等复用；不同内容拒绝覆盖、保留旧任务与其他 AI 文件，不提供重建或删除操作。拒绝符号/硬链接及任意客户端输出路径，沿用公共文件服务 8 MiB 上限。本机导出路径及回读核验独立于 Drive 交接；WP05A9 后 Prompt 的 input_json 只使用 Drive 输入链接，本机回读不代表 Drive 已核验。目录切换/任务变化时清除状态，迟到结果不污染新目录。用户正文、JSON 预览/格式/定位、SQL、AG 与其他州数据不变。直接测试包含跨语言字节一致、真实隔离文件、冲突和权限；双浏览器验证固定路径、回读状态、无浏览器下载、筛选不影响导出。目标语言设置及 prompt.md 落盘留 WP05B。
 
 ## WP05A5 · Prompt 一键复制
 
 翻译 Prompt 工具栏在 Undo/Redo 旁提供「复制」，仅 Prompt 模式显示。用户点击时从当前 CM6 getText 读取完整正文（包括未保存编辑）与自动参数，调用当前浏览器 Clipboard API writeText；成功/失败走全局状态栏，等待期间禁止重复点击。复制不保存草稿、不修改历史、不访问服务器或 SQL。剪贴板不可用或权限拒绝时明确失败，不冒称复制成功。直接测试与 Chromium/iPad-WebKit 浏览器测试在 Clipboard API 边界校验完整文本、拒绝、切换目录和历史，不覆盖实际宿主剪贴板；物理设备权限由用户实际验收。
 
-## WP05A7 · Google Drive 交接归入全局设置（替代 WP05A6）
+## WP05A7 · Google Drive 交接归入全局设置（WP05A9 固定 Drive 交接）
 
-使用校译州既有 Settings / CMD JSON / Frame settings IO，新增校译交接分类：translation.handoffMode（本机 / Google Drive，默认本机）、translation.driveInput（输入文件链接）、translation.driveDirectory（原交付目录链接），后两项默认空。州内 Settings 复用现有注册、CM6 标量事务、消息、Undo/Redo、显式保存及浏览器独立存储，增加 text/select 控件，不修改其他州或联邦公共组件。无额外配置文件或 SQL 表。Prompt 从全局设置取交接方式和链接，从当前译句表生成任务身份、摘要、句数、语言；不向导出 JSON 添加设置字段。Drive 模式未填写合法文件和目录链接时明确不可执行，不回退本机；链接由用户指定，换任务须自行核对或更新，Prompt 明确要求执行者核对 task_id 及摘要，不声称 Drive 内容已验证。保留本机导出、Prompt 正文/复制/历史及结果协议。已有 drive-handoff.json 不再读取、写入、迁移或作为依赖，遗留用户文件不擅自删除。既有文件导出、SQLite、结果和 Drive 权限不变。不同设备/浏览器沿用各自已有设置，需自行设置链接；不硬编码用户文件地址。直接测试与 Chromium/iPad-WebKit 验证全局设置控件、保存、刷新、模式切换、当前任务、无额外文件读取。
+校译交接固定使用 Google Drive（WP05A9 取消 handoffMode）。全局设置仅保留 translation.driveInput（输入文件链接）、translation.driveDirectory（原交付目录链接），默认空。原设置中的 handoffMode 在校译州读取时不再展示，显式保存时移除，其他记录和已有链接保留。Prompt 正文默认模板和自动参数仅使用 Drive，缺少合法链接时明确不可执行，无本机回退。用户自定义 Prompt 保留，当前任务身份、摘要、句数、语言仍由译句表生成；本机 JSON 导出及回读验证不变，不代表 Drive 文件已验证。无新增配置文件、SQL 表或自动上传；换任务须自行核对链接，外部 AI 必须核对身份及摘要。直接测试及 Chromium/iPad-WebKit 定向验收：`node tests/translation-workspace.browser.test.mjs --drive-only`。
 
 ## 已确定的后续执行边界（尚未实现）
 
-- WP05 后续：指定目标语言；在书籍工作目录 trans/ 导出 prompt.md（sentences.json 已由 WP05A4 实现）。整 MDLine 作为 AI 上下文、按既定句序输出；保护元素、来源/分句摘要、任务身份验证及无损回填。外部 AI 经 AgentDock 领取同一输入和提示词，只写自己的 AI_ID.json，逐句返回 corrected（拼写/OCR 校正，不润色）和 translated（基于校正后原文的指定语言译文），不得跨句移位或改动保护元素。文件生成和更新不得覆盖已有外部结果；具体冲突策略待该航点确认。
+- WP05 后续：指定目标语言；在书籍工作目录 trans/ 导出 prompt.md（sentences.json 已由 WP05A4 实现）。整 MDLine 作为 AI 上下文、按既定句序输出；保护元素、来源/分句摘要、任务身份验证及无损回填。外部 AI 经 Google Drive 领取同一输入和提示词，只写自己的 AI_ID.json，逐句返回 corrected（拼写/OCR 校正，不润色）和 translated（基于校正后原文的指定语言译文），不得跨句移位或改动保护元素。文件生成和更新不得覆盖已有外部结果；具体冲突策略待该航点确认。
 - 后续独立航点：验证导入多 AI 结果、保留所有译文、仅对校正分歧仲裁；未校正/未翻译如实标记，基于未采用校正的译文标明来源差异。最终按原句身份生成一份校正原文、多份译文的句级交叉互译文档，原句与上游始终不变。尚未确定最终校译存储 schema，不提前建额外表。
 
 ## 构建与验收

@@ -80,8 +80,7 @@ async function loadSQL({initialize=false,open=false}={}){
     const input=await createTranslationJSON(result);
     if(!current())return;
     // Existing Settings is the sole authority for user-entered exchange links.
-    const exchange=Object.freeze({mode:settings.get('translation.handoffMode'),
-      input:settings.get('translation.driveInput'),directory:settings.get('translation.driveDirectory')});
+    const exchange=Object.freeze({input:settings.get('translation.driveInput'),directory:settings.get('translation.driveDirectory')});
     const artifact=Object.freeze({...input,exchange});
     preparation=result;sqlState='ready';sqlMessage='';
     frame.setTranslationRows(result.rows);frame.setReadingDocument(model,path);frame.setJSONArtifact(artifact);
@@ -179,9 +178,6 @@ async function getSettings(){
     module.register({module:'F',key:'workspace.dataDirectory',category:['工作区','目录'],
       label:'资料目录',comment:'通用资料目录绑定；不检查 OCR、MinerU 或 PDF',
       type:'path',control:'directory-tree',defaultValue:'',message:'settings.changed'});
-    module.register({module:'F',key:'translation.handoffMode',category:['校译交接','Google Drive'],
-      label:'任务交接方式',comment:'选择本机或 Google Drive；Drive 链接由用户在下两项维护',
-      type:'string',control:'select',options:['本机','Google Drive'],defaultValue:'本机',message:'settings.changed'});
     module.register({module:'F',key:'translation.driveInput',category:['校译交接','Google Drive'],
       label:'Google Drive 输入文件链接',comment:'当前 sentences.json 的 Drive 文件链接；换任务时由用户更新',
       type:'string',control:'text',defaultValue:'',message:'settings.changed'});

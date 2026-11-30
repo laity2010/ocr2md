@@ -27,9 +27,8 @@ test('runtime parameter values follow the current export; no claim of filesystem
  const a={text:JSON.stringify({schema:'ocr2md-trans/v1',task_id:'T1',source_sha256:'S1',sentence_sha256:'Q1',target_language:'zh-CN'}),count:7};
  const b={text:JSON.stringify({schema:'ocr2md-trans/v1',task_id:'T2',source_sha256:'S2',sentence_sha256:'Q2',target_language:'ja'}),count:9};
  const first=createPromptParameters(a,'/books/中文 A/');
- assert(first.includes('input_json: "/books/中文 A/trans/sentences.json"'));
- assert(first.includes('result_json: "/books/中文 A/trans/AI_ID.json"'));
- assert(first.includes('target_language: "zh-CN"'));assert(first.includes('task_id: "T1"'));assert(first.includes('sentence_count: 7'));assert(first.includes('尚未核验'));assert(createPromptParameters(a,'/books/中文 A/',true).includes('回读验证一致'));
+ assert(first.includes('不可执行'));assert(!first.includes('input_json:'));assert(!first.includes('result_json:'));
+ assert(first.includes('target_language: "zh-CN"'));assert(first.includes('task_id: "T1"'));assert(first.includes('sentence_count: 7'));assert.equal(createPromptParameters(a,'/books/中文 A/',true),first);
  const next=createPromptParameters(b,'/books/B');
  assert(next.includes('target_language: "ja"'));assert(next.includes('task_id: "T2"'));assert(!next.includes('T1'));assert(!next.includes('中文 A'));
  const empty=createPromptParameters(null,'');assert(empty.includes('尚无有效译句表'));assert(!empty.includes('input_json:'));
@@ -50,7 +49,7 @@ test('copy full live prompt exactly; missing or rejected clipboard fails explici
 
 test('Drive exchange comes only from global settings, with task identity from current export and honest unverified status',()=>{
  const a={text:JSON.stringify({schema:'ocr2md-trans/v1',task_id:'A',source_sha256:'S',sentence_sha256:'Q',target_language:'zh-CN'}),count:7};
- const exchange={mode:'Google Drive',input:'https://drive.google.com/file/d/testInput/view?usp=drivesdk',directory:'https://drive.google.com/drive/folders/testParent?usp=sharing'};
+ const exchange={input:'https://drive.google.com/file/d/testInput/view?usp=drivesdk',directory:'https://drive.google.com/drive/folders/testParent?usp=sharing'};
  const current=createPromptParameters({...a,exchange},'/books/A',false);
  assert(current.includes(exchange.input));assert(current.includes(exchange.directory));assert(current.includes('result_filename: "AI_ID.json"'));assert(current.includes('Google Drive'));assert(!current.includes('/books/A/trans'));assert(current.includes('尚未核验 Drive 文件内容'));
  assert.equal(createPromptParameters({...a,exchange},'/books/A',true),current);
@@ -60,7 +59,7 @@ test('Drive exchange comes only from global settings, with task identity from cu
    const blocked=createPromptParameters({...a,exchange:{...exchange,...bad}},'/books/A');
    assert(blocked.includes('不可执行'));assert(!blocked.includes('input_json:'));assert(!blocked.includes('output_directory:'));assert(!blocked.includes('result_json:'));
  }
- assert(createPromptParameters({...a,exchange:{...exchange,mode:'本机'}},'/books/A').includes('/books/A/trans/sentences.json'));
+ assert.equal(createPromptParameters({...a,exchange:{...exchange,mode:'本机'}},'/books/A'),current);
  assert(!createPromptParameters({...a,driveHandoff:{input_json:exchange.input,output_directory:exchange.directory,task_id:'A'}},'/books/A').includes(exchange.input));
- assert(DEFAULT_PROMPT.includes('output_directory'));assert(DEFAULT_PROMPT.includes('results'));assert(DEFAULT_PROMPT.includes('不得读取或参考其他 AI'));
+ assert(!DEFAULT_PROMPT.includes('本机任务'));assert(!DEFAULT_PROMPT.includes('result_json'));assert(DEFAULT_PROMPT.includes('output_directory'));assert(DEFAULT_PROMPT.includes('results'));assert(DEFAULT_PROMPT.includes('不得读取或参考其他 AI'));
 });
