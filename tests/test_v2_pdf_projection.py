@@ -63,6 +63,40 @@ class PdfProjectionTests(unittest.TestCase):
    db.execute("UPDATE logical_block SET md_block='',block_type='table' WHERE logical_id=?",(block['logicalId'],));db.commit()
   modified=next(c for c in v.existing_pdf_map(self.folder)['covers'] if c['logicalId']==block['logicalId'])
   self.assertTrue(modified['empty']);self.assertEqual(modified['bbox'],block['bbox'])
+ def test_multivolume_source_identity_offsets_and_no_pbs_rewrite(self):
+  with tempfile.TemporaryDirectory() as d:
+   folder=Path(d);(folder/'minerujson').mkdir()
+   original=json.loads(FIXTURE.read_text())
+   pages=original['pdf_info']
+   counts=[200,200,200,2]
+   offset=0
+   for volume,count in enumerate(counts):
+    # Sparse OCR evidence: preserve blank pages in the offset count.
+    info=[{'page_idx':i,'page_size':[600,800],'para_blocks':[],'preproc_blocks':[],'discarded_blocks':[]} for i in range(count)]
+    for i in (0,count-1):
+     info[i]=json.loads(json.dumps(pages[0]))
+     info[i]['page_idx']=i
+    doc={**original,'pdf_info':info}
+    (folder/'minerujson'/f'MinerU_book__2026113007042{volume}.json').write_text(json.dumps(doc))
+    offset+=count
+   (folder/'book.pdf').write_bytes(b'%PDF-1.4\\n%%EOF\\n')
+   v.new_book(folder)
+   dbpath=folder/v.DB_NAME;before=dbpath.read_bytes()
+   m=v.existing_pdf_map(folder)
+   self.assertEqual(m['pageCount'],602)
+   self.assertEqual([x['pageOffset'] for x in m['sourceVolumes']],[0,200,400,600])
+   self.assertEqual({c['physicalPageIndex'] for c in m['covers']},{0,199,200,399,400,599,600,601})
+   for c in m['covers']:
+    volume=next(x for x in m['sourceVolumes'] if x['sourcePath']==c['sourcePath'])
+    self.assertEqual(c['physicalPageIndex'],volume['pageOffset']+c['sourcePageIndex'])
+    self.assertTrue(c['pbs'].startswith('p'+str(c['sourcePageIndex'])+'b'))
+   self.assertEqual(dbpath.read_bytes(),before)
+   (folder/'book.pdf').rename(folder/'wrong.pdf')
+   with self.assertRaises(v.BaseError):v.existing_pdf_map(folder)
+   (folder/'wrong.pdf').rename(folder/'book.pdf')
+   with closing(sqlite3.connect(dbpath)) as db:
+    db.execute("UPDATE mineru_base SET source_sha256='wrong' WHERE blockid=1");db.commit()
+   with self.assertRaises(v.BaseError):v.existing_pdf_map(folder)
  def test_missing_pdf_reported_not_fake_pdf(self):
   with self.assertRaisesRegex(v.BaseError,'没有'):
    v.open_verified_pdf(self.folder)

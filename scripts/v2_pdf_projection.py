@@ -4,7 +4,7 @@ V1 PCB/PBS labels are visual, current and mutable. The source identity
 (logical_id, base_blockid) is permanent; PDF bbox remains original MinerU.
 """
 from __future__ import annotations
-import base64, json, math, sqlite3
+import base64, hashlib, json, math, re, sqlite3
 from pathlib import Path
 from v2_pbs import validate_pbs
 from v2_md_block import raw_at
@@ -17,35 +17,49 @@ def valid_bbox(box,size):
     x0,y0,x1,y1=box;w,h=size
     return w>0 and h>0 and 0<=x0<x1<=w and 0<=y0<y1<=h
 
-def project_pdf(db:sqlite3.Connection):
+def project_pdf(db:sqlite3.Connection, *, pdf_name=None):
     archive=db.execute('SELECT block_json,original_bytes FROM mineru_base WHERE blockid=0').fetchone()
     if not archive:raise PDFProjectionError('缺少原始 MinerU 来源归档')
     meta=json.loads(archive[0]);sources=meta.get('sources') or []
-    # A PDF and a MinerU source must be one-to-one; do not merge unrelated
-    # source pages into fictional PDF coordinates.
-    if len(sources)!=1:raise PDFProjectionError('多分卷 MinerUJSON 尚未绑定对应 PDF，不允许猜测页面映射')
-    src=sources[0]
-    entries=json.loads(archive[1]);
-    match=[item for item in entries if item.get('path')==src['path'] and item.get('sha256')==src['sha256']]
-    if len(match)!=1:raise PDFProjectionError('MinerU 原始字节档案与来源摘要不一致')
-    raw=base64.b64decode(match[0]['contentBase64']);
-    import hashlib
-    if hashlib.sha256(raw).hexdigest()!=src['sha256']:
-        raise PDFProjectionError('MinerU 来源 SHA 不匹配')
-    doc=json.loads(raw)
-    info=doc.get('pdf_info')
-    if not isinstance(info,list) or not info:raise PDFProjectionError('MinerUJSON 缺少 PDF 页面证据')
-    page_sizes=[]
-    for i,page in enumerate(info):
-        size=page.get('page_size')
-        if not isinstance(size,list) or len(size)!=2 or any(not isinstance(n,(int,float)) or not math.isfinite(n) or n<=0 for n in size):
-            raise PDFProjectionError(f'第 {i+1} 页缺少有效原始页面尺寸')
-        if page.get('page_idx',i)!=i:
-            raise PDFProjectionError('MinerU 页序不是连续原始 PDF 页序，不能假定坐标对应')
-        page_sizes.append(size)
+    if not sources:raise PDFProjectionError('缺少 MinerU 来源')
+    if len(sources)>1:
+        # The archived import order is authoritative, not PBS nor a new
+        # filename sort. Only accept the established MinerU same-book export
+        # naming convention, in strictly increasing timestamp order.
+        if not pdf_name:raise PDFProjectionError('多分卷缺少对应原 PDF')
+        prefix='MinerU_'+Path(pdf_name).stem+'__'
+        names=[Path(src['path']).name for src in sources]
+        stamps=[n[len(prefix):-5] if n.startswith(prefix) and n.endswith('.json') else '' for n in names]
+        if any(not re.fullmatch(r'[0-9]{14}',t) for t in stamps) or stamps!=sorted(set(stamps)):
+            raise PDFProjectionError('多分卷来源与唯一 PDF 名称或归档顺序不匹配')
+    entries=json.loads(archive[1])
+    if len(entries)!=len(sources) or len({src['path'] for src in sources})!=len(sources):
+        raise PDFProjectionError('MinerU 来源档案重复或数量不符')
+    page_sizes=[];volumes=[];by_source={}
+    for src,entry in zip(sources,entries):
+        if entry.get('path')!=src['path'] or entry.get('sha256')!=src['sha256']:
+            raise PDFProjectionError('MinerU 原始字节档案与来源摘要不一致')
+        raw=base64.b64decode(entry['contentBase64'],validate=True)
+        if hashlib.sha256(raw).hexdigest()!=src['sha256']:
+            raise PDFProjectionError('MinerU 来源 SHA 不匹配')
+        info=json.loads(raw).get('pdf_info')
+        if not isinstance(info,list) or not info:raise PDFProjectionError('MinerUJSON 缺少 PDF 页面证据')
+        volume={'sourcePath':src['path'],'sourceSha256':src['sha256'],'pageOffset':len(page_sizes),'pageCount':len(info)}
+        volumes.append(volume);by_source[src['path']]=volume
+        for i,page in enumerate(info):
+            size=page.get('page_size')
+            if not isinstance(size,list) or len(size)!=2 or any(not isinstance(n,(int,float)) or isinstance(n,bool) or not math.isfinite(n) or n<=0 for n in size):
+                raise PDFProjectionError(f'分卷第 {i+1} 页缺少有效原始页面尺寸')
+            if page.get('page_idx',i)!=i:
+                raise PDFProjectionError('MinerU 页序不是连续卷内页序，拒绝映射')
+            page_sizes.append(size)
     base={r['blockid']:r for r in db.execute(
-        'SELECT blockid,page_index,block_group,page_block_index,bbox_json,block_json '
-        'FROM mineru_base WHERE blockid>0')}
+        'SELECT blockid,source_path,source_sha256,page_index,block_group,page_block_index,bbox_json,block_json '
+        'FROM mineru_base WHERE blockid>0 ORDER BY blockid')}
+    for r in base.values():
+        volume=by_source.get(r['source_path'])
+        if not volume or r['source_sha256']!=volume['sourceSha256'] or type(r['page_index']) is not int or not 0<=r['page_index']<volume['pageCount']:
+            raise PDFProjectionError('基础块来源或卷内页身份不匹配')
     # WP09: the stable IDs of original immediate child elements start above
     # ALL base IDs (same deterministic assignment as initial_rows). Use each
     # child's OWN original bbox where provided, never the aggregated table
@@ -75,9 +89,9 @@ def project_pdf(db:sqlite3.Connection):
             unmapped.append(lid);continue
         if not original or original['block_group']!='para_blocks':
             unmapped.append(lid);continue
-        page=original['page_index']
-        if not isinstance(page,int) or not 0<=page<len(page_sizes):
-            unmapped.append(lid);continue
+        volume=by_source[original['source_path']]
+        local_page=original['page_index']
+        page=volume['pageOffset']+local_page
         try:bbox=json.loads(original['bbox_json'])
         except (TypeError,ValueError):bbox=None
         # The exact original element is determined by raw_path, NOT the
@@ -98,9 +112,10 @@ def project_pdf(db:sqlite3.Connection):
             'parentId':None if row['s']==0 else roots[lid],
             'rootLogicalId':roots[lid],
             'logicalOrder':row['logical_order'],'pbs':pbs[lid],
-            'physicalPageIndex':page,'physicalBlockIndex':original['page_block_index'],
+            'physicalPageIndex':page,'sourcePath':original['source_path'],'sourcePageIndex':local_page,
+            'physicalBlockIndex':original['page_block_index'],
             'pageSize':page_sizes[page],'bbox':bbox,'empty':not bool(row['md_block'])})
-    return {'schema':'v2-pdf-projection/v1','sourcePath':src['path'],
+    return {'schema':'v2-pdf-projection/v1','sourcePath':sources[0]['path'] if len(sources)==1 else None,'sourceVolumes':volumes,
         'pageCount':len(page_sizes),'pageSizes':page_sizes,
         'logicalCount':len(logical),'mappedCount':len(covers),
         'unmappedLogicalIds':unmapped,'covers':covers,'formulaBlocks':formula_blocks,

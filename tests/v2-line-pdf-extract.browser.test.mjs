@@ -5,22 +5,23 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {chromium,webkit} from 'playwright';
 import {makePDF} from './v2-pdf-fixture.mjs';
 const large=process.env.V2_LARGE_PDF==='1';
+const multi=process.env.V2_MULTI_PDF==='1',raw=process.env.V2_RAW_PDF==='1',mismatch=process.env.V2_PDF_COUNT_MISMATCH==='1';
 const port=large?5458:5457,url=`http://127.0.0.1:${port}/labs/lab-ocr-v2/`;
 const server=large?spawn('python3',['tests/test_v2_pdf_range.py','serve',String(port)],{stdio:['ignore','pipe','pipe']}):spawn('node',['node_modules/vite/bin/vite.js','--config','labs/lab-ocr-v2/vite.config.mjs',
  '--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let serverLog='';for(const stream of [server.stdout,server.stderr])stream.on('data',x=>serverLog+=x);
 const book='/demo/books/wp17-pdf';const pageSize=[600,800];
-const pdf=makePDF([pageSize]);
+const pdf=makePDF(Array.from({length:multi?602:1},()=>pageSize));
 const rows=[
  {logical_id:11,base_blockid:10,parent_id:null,logical_order:1,md_block:'',block_type:'text',p:0,b:0,s:0,raw_path:'$'},
  {logical_id:12,base_blockid:11,parent_id:null,logical_order:2,md_block:'Second row',block_type:'text',p:0,b:1,s:0,raw_path:'$'},
  {logical_id:13,base_blockid:12,parent_id:null,logical_order:3,md_block:'Third row',block_type:'text',p:0,b:2,s:0,raw_path:'$'},
 ];
-const pdfMap={schema:'v2-pdf-projection/v1',pageCount:large?2:1,pageSizes:large?[pageSize,pageSize]:[pageSize],logicalCount:3,mappedCount:3,
- sourcePath:'minerujson/test.json',unmappedLogicalIds:[],pbs:{11:'p0b0s0',12:'p0b1s0',13:'p0b2s0'},
+const pdfMap={schema:'v2-pdf-projection/v1',pageCount:multi?602:mismatch?2:large?2:1,pageSizes:Array.from({length:multi?602:mismatch?2:large?2:1},()=>pageSize),logicalCount:3,mappedCount:3,
+ sourcePath:'minerujson/test.json',...(multi?{sourceVolumes:[200,200,200,2].map((pageCount,i)=>({sourcePath:'volume'+i,pageOffset:i*200,pageCount}))}:{}),unmappedLogicalIds:[],pbs:{11:'p0b0s0',12:'p0b1s0',13:'p0b2s0'},
  covers:rows.map((r,i)=>({logicalId:r.logical_id,baseBlockId:r.base_blockid,parentId:null,
-  logicalOrder:r.logical_order,pbs:`p0b${i}s0`,physicalPageIndex:0,physicalBlockIndex:i,
-  pageSize,bbox:i===0?[10,12,340,120]:i===1?[30,300,350,380]:[30,600,350,700],empty:!r.md_block}))};
+  logicalOrder:r.logical_order,pbs:`p0b${i}s0`,physicalPageIndex:multi?(i+1)*200:0,physicalBlockIndex:i,
+  pageSize,bbox:multi?[10,12,340,120]:i===0?[10,12,340,120]:i===1?[30,300,350,380]:[30,600,350,700],empty:!r.md_block}))};
 const columns=['logical_id','base_blockid','parent_id','logical_order','md_block','block_type','p','b','s','raw_path'];
 function snapshot(){let markdown='';const segments=[];
  for(const [i,row] of rows.entries()){
@@ -67,7 +68,7 @@ try{
       rows:logical?rows:rows.map(r=>({blockid:r.base_blockid,block_group:'para_blocks',block_type:'text',block_json:'{"type":"text"}'}))});
     }
     if(op==='markdown')return respond(snapshot());
-    if(op==='pdf-map')return respond(pdfMap);
+    if(op==='pdf-map')return raw?respond({error:'分卷来源不匹配'},409):respond(pdfMap);
     if(op==='pdf'){pdfGets++;if(large)return route.continue();return route.fulfill({status:200,contentType:'application/pdf',body:pdf});}
     if(op==='md-commit'){
      const body=req.postDataJSON();mdCommits++;
@@ -102,6 +103,32 @@ try{
     errors:window.__v2PdfStatuses,
    }))),errors,serverLog.slice(-950));throw e;}
    const source=page.locator('#workspace #editor'),pdfHost=page.locator('#workspace .ocr-preview-pdf-host');
+   if(raw||mismatch){
+     const st=await pdfHost.evaluate(el=>el.v2PDFPort.getState());
+     assert.equal(st.pageCount,1);assert.equal(st.mappingReady,false);assert(st.mappingReason);
+     assert.equal(await pdfHost.locator('.lab-ocr-pdf-pbs-tag').count(),0);
+     assert.equal(await pdfHost.evaluate(el=>el.v2PDFPort.getNativeTextForLogicalId(11)),'');
+     assert.equal(await page.locator('.v2-pdf-mapping-warning').textContent(),'仅原文');
+     assert.equal(pdfGets,1);assert.equal(mdCommits,0);assert.equal(structurePosts,0);
+     console.log('WP08B_RAW_ONLY_PASS',name,raw?'map409':'countMismatch');continue;
+   }
+   if(multi){
+     const st=await pdfHost.evaluate(el=>el.v2PDFPort.getState());
+     assert.equal(st.pageCount,602);assert.equal(st.mappingReady,true);
+     for(const [i,id] of [11,12,13].entries()){
+       const physical=(i+1)*200+1;
+       await pdfHost.evaluate((el,id)=>el.v2PDFPort.focusId(id,true),id);
+       await page.waitForFunction(({id,physical})=>document.querySelector('.page[data-page-number="'+physical+'"] .lab-ocr-pdf-pbs-tag[data-block-id="'+id+'"]'),{id,physical},{timeout:25000});
+       assert.equal(await pdfHost.evaluate(el=>el.v2PDFPort.getState().currentPage),physical);
+       const native=await pdfHost.evaluate((el,id)=>el.v2PDFPort.getNativeTextForLogicalId(id),id);
+       assert.equal(native,'Synthetic PDF page '+physical);
+       await pdfHost.locator('.page[data-page-number="'+physical+'"] .lab-ocr-pdf-pbs-tag[data-block-id="'+id+'"]').first().evaluate(el=>el.click());
+       await page.waitForFunction(id=>document.querySelector('#workspace #editor')?.v2SourcePort?.getState().loaded&&document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState().selectedId===id,id);
+     }
+     assert.equal(mdCommits,0);assert.equal(structurePosts,0);
+     console.log('WP08B_MULTIVOLUME_BROWSER_PASS',name,'201/401/601 + native text');continue;
+   }
+
    if(large){
      const pageInput=page.locator('.lab-ocr-pdf-page');
      await pageInput.fill('2');await pageInput.dispatchEvent('change');

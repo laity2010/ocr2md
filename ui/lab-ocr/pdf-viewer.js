@@ -884,7 +884,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
   function focusBlock({id,page,reveal=true}){
     if(disposed)throw Error('PDF Viewer 已销毁');
     if((typeof id!=='string'&&typeof id!=='number')||!String(id)||
-        !Number.isInteger(page)||page<1||page>200)throw Error('Block 定位身份或页码无效');
+        !Number.isInteger(page)||page<1||(pdf&&page>pdf.numPages))throw Error('Block 定位身份或页码无效');
     if(typeof reveal!=='boolean')throw Error('PDF Block 定位模式必须是布尔值');
     selectedBlockId=String(id);selectedPage=page;updateExtractButton();
     formulaFocus=null;
@@ -964,7 +964,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     updateSelectedNodes();updateExtractButton();return true;
   }
   function invalidateOverlayPage(page,changedRows=[]){
-    if(!Number.isInteger(page)||page<1||page>200)throw Error('失效 PDF 页码无效');
+    if(!Number.isInteger(page)||page<1||(pdf&&page>pdf.numPages))throw Error('失效 PDF 页码无效');
     for(const row of changedRows){
       if(row?.block_id!=null)blockParents.set(String(row.block_id),
         row.parent_block_id==null?null:String(row.parent_block_id));
@@ -979,7 +979,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     return true;
   }
   function repaintOverlayPage(page){
-    if(!Number.isInteger(page)||page<1||page>200)throw Error('PDF Block 页码无效');
+    if(!Number.isInteger(page)||page<1||(pdf&&page>pdf.numPages))throw Error('PDF Block 页码无效');
     const cached=overlayCache.get('block:'+page);
     if(ready&&pdf&&cached&&overlayLevel==='block'){
       paintPageBoxes(page,cached);return true;
@@ -1110,8 +1110,16 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     })();
     return loading;
   }
+  const getPageCount=()=>pdf?.numPages??0;
+  async function getPageGeometry(page){
+    if(!pdf||!Number.isSafeInteger(page)||page<1||page>pdf.numPages)return null;
+    const document=pdf,p=await document.getPage(page);
+    if(disposed||document!==pdf)return null;
+    const v=p.getViewport({scale:1});
+    return [v.width,v.height];
+  }
   readyControls();
-  return Object.freeze({loadPdf,setOverlays,setFormulaHighlights,setReviewPair,setEmptyMdBlocks,
+  return Object.freeze({loadPdf,getPageCount,getPageGeometry,setOverlays,setFormulaHighlights,setReviewPair,setEmptyMdBlocks,
     focusBlock,focusFormula,renderFormulaCrop,readNativeTextInBox,clearFocus,invalidateOverlayPage,
     repaintOverlayPage,relayout,dispose(){
     if(disposed)return;

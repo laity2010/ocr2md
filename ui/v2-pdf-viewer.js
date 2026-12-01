@@ -17,12 +17,13 @@ export function mountV2PDF(host,{toolbar}={}){
   toolbar??=host.closest('.ocr-detached-pdf-pane')?.querySelector('.ocr-detached-pdf-tools');
   if(!toolbar)throw Error('Frame PDF toolbar missing');
   let native=null,projection=null,workspace='',disposed=false,generation=0;
-  let ready=false,selectedId=null,lastPdfPage=1,pendingMeasure=null;
+  let ready=false,selectedId=null,lastPdfPage=1,pendingMeasure=null,mappingReason='';
+  const checkedPages=new Map();
   let reparentRepaintTimer=null;
   const source=()=>$('#workspace #editor')?.v2SourcePort;
   const clear=()=>{
     if(reparentRepaintTimer!==null){clearTimeout(reparentRepaintTimer);reparentRepaintTimer=null;}
-    ++generation;
+    ++generation;checkedPages.clear();mappingReason='';
     pendingMeasure?.(false);pendingMeasure=null;
     const old=native;native=null;projection=null;workspace='';ready=false;selectedId=null;
     old?.dispose();
@@ -47,6 +48,25 @@ export function mountV2PDF(host,{toolbar}={}){
     });
     observer.observe(scroller);
   });
+  // Physical pages are owned by the PDF document. Never draw a multi-volume
+  // bbox on an unverified page; compare aspect ratios (MinerU sizes may be scaled).
+  const pageMatches=async page=>{
+    if(!projection||!native)return false;
+    if((projection.map.sourceVolumes?.length??0)<=1)return true;
+    const expected=projection.map.pageSizes[page-1];
+    if(!expected)return false;
+    if(!checkedPages.has(page)){
+      const viewer=native,stamp=generation;
+      checkedPages.set(page,(async()=>{
+        const actual=await viewer.getPageGeometry(page);
+        if(stamp!==generation||viewer!==native||!actual)return false;
+        const ok=Math.abs((expected[0]/expected[1])/(actual[0]/actual[1])-1)<=0.02;
+        if(!ok)notify('第 '+page+' 页尺寸与 MinerU 来源不符，仅显示原文','warning');
+        return ok;
+      })());
+    }
+    return checkedPages.get(page);
+  };
   const focusId=(id,reveal=true)=>{
     const row=projection?.byId.get(Number(id));
     if(!native)return false;
@@ -79,6 +99,7 @@ export function mountV2PDF(host,{toolbar}={}){
     const page=row.physicalPageIndex+1;
     const size=projection.map.pageSizes[row.physicalPageIndex];
     const original=projection;
+    if(!await pageMatches(page)||original!==projection)return '';
     const text=await native.readNativeTextInBox({page,bbox:row.bbox,pageSize:size});
     if(disposed||!ready||original!==projection||port.getWorkspace()!==workspace||
       !port.getBlocks().some(item=>item.logicalId===id))return '';
@@ -113,12 +134,13 @@ export function mountV2PDF(host,{toolbar}={}){
     if(selectedId!==null)focusId(selectedId,false);
     return true;
   };
-  const load=async (path,evidence)=>{
+  const load=async (path,evidence,reason='')=>{
     if(disposed||!path)return false;
     if(native&&workspace===path)return ready;
     clear();
     const stamp=generation;
-    const data=projectV2PDFEvidence(evidence);
+    let data=null;mappingReason=reason;
+    if(evidence)try{data=projectV2PDFEvidence(evidence);}catch(error){mappingReason=error.message;}
     const viewer=mountLabOcrPdf({
       surface:host,toolbar,onStatus:notify,pdfUrlPrefix:PDF_URL,
     });
@@ -128,12 +150,12 @@ export function mountV2PDF(host,{toolbar}={}){
     // repaintOverlayPage() public API; do not recreate PBS DOM or lane math.
     toolbar.querySelector('.lab-ocr-pdf-scale')?.addEventListener('change',()=>{
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        if(!disposed&&generation===stamp) viewer.repaintOverlayPage(lastPdfPage);
+        if(!disposed&&generation===stamp&&projection) viewer.repaintOverlayPage(lastPdfPage);
       }));
     });
     viewer.setOverlays({
-      level:'block',allowSpan:false,blockGroups:['para_blocks'],
-      loadPage:(page,level)=>projection.page(page,level),
+      level:'off',allowSpan:false,blockGroups:['para_blocks'],
+      loadPage:null,
       onPageChange:page=>{lastPdfPage=page;},
       onBlockSelect:({blockId})=>{
         const id=Number(blockId);
@@ -172,9 +194,24 @@ export function mountV2PDF(host,{toolbar}={}){
     const result=await viewer.loadPdf(url);
     if(disposed||stamp!==generation)return false;
     ready=Boolean(result);
-    if(ready)syncTextEmpty();
-    notify('V1 原版动态多轨 PBS · '+evidence.pageCount+' 页 · '+
-      evidence.mappedCount+' 个逻辑框','ok');
+    if(!ready)return false;
+    if(projection&&projection.map.pageCount!==viewer.getPageCount()){
+      mappingReason='原 PDF 实际页数与 MinerU 归档页数不符';projection=null;
+    }
+    if(projection){
+      viewer.setOverlays({level:'block',loadPage:async(page,level)=>{
+        const current=projection;
+        if(!await pageMatches(page)||!projection||current.map.pageCount!==projection.map.pageCount)
+          throw Error('第 '+page+' 页来源未核验，禁止覆盖框');
+        return projection.page(page,level);
+      }});
+      syncTextEmpty();
+      notify('V1 原版动态多轨 PBS · '+projection.map.pageCount+' 页 · '+projection.map.mappedCount+' 个逻辑框','ok');
+    }else{
+      const message='仅原文 · '+(mappingReason||'覆盖框映射不可用');
+      const warning=document.createElement('span');warning.className='v2-pdf-mapping-warning';warning.textContent='仅原文';warning.title=message;
+      toolbar.append(warning);notify(message,'warning');
+    }
     return ready;
   };
   const onFocus=event=>{
@@ -191,7 +228,8 @@ export function mountV2PDF(host,{toolbar}={}){
   document.addEventListener('v2-sync-focus',onFocus);
   document.addEventListener('v2-cm-session',onSession);
   const state=()=>({
-    loaded:ready,workspace,pageCount:projection?.map.pageCount||0,
+    loaded:ready,workspace,pageCount:native?.getPageCount()||projection?.map.pageCount||0,
+    mappingReady:ready&&!!projection,mappingReason,
     mappedCount:projection?.map.mappedCount||0,
     selectedId,
     fitPending:!!native&&!ready,
@@ -214,7 +252,7 @@ export function mountV2PDF(host,{toolbar}={}){
       return native.setReviewPair(targets.every(Boolean)?targets:null);
     },
     getFormulaBlocks:()=>projection?.map.formulaBlocks||[],
-    renderFormulaCrop:target=>native?.renderFormulaCrop(target)??Promise.resolve(null),
+    renderFormulaCrop:async target=>await pageMatches(target?.page)?native?.renderFormulaCrop(target)??null:null,
     setFormulaHighlights:rows=>native?.setFormulaHighlights(rows)??0,
     clearFormulaFocus:()=>{
       if(native&&selectedId!=null)return focusId(selectedId,false);
@@ -239,6 +277,7 @@ export function mountV2PDF(host,{toolbar}={}){
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
         if(!disposed&&stamp===generation&&ready&&native){
           native.relayout();
+          if(!projection)return;
           native.repaintOverlayPage(lastPdfPage);
           // WebKit may replace a rendered PDF.js page AFTER the two RAFs
           // when the same viewer DOM moves between split/unsplit panes.

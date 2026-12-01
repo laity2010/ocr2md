@@ -237,3 +237,7 @@ V2 原 Frame AG 挂载与构建适配器中已经验收的 v2BaseGridPort 实现
 ## WP08A · 大 PDF 按需加载
 
 V2 原有 F02 授权的唯一 PDF 接口 GET/HEAD /api/mineru-base/pdf?workspace=… 复用 Main get_pdf 的 Range/64 KiB 读取循环；打开同一授权目录唯一普通 PDF，验证文件头及非符号链接/非硬链接，移除 PDF 固定 64 MiB 文件限制（MinerU JSON 限制不变）。支持完整 200、单段/开放尾端/后缀 206、无效或多段 416（Content-Range: bytes */size）；关闭时不再写第二次响应。PDF.js 启用 256 KiB Range，禁用流式整文件预取与自动预取，保持原首页绘制门禁及 Viewer、文本层、覆盖框、PBS 和四窗联动。无 Gateway、数据库、目录授权或其他州业务修改。
+
+## WP08B · 多分卷 PDF 物理页映射
+
+基础块 page_index 是卷内原始页码；PDF 物理页为归档分卷累计页数 + 卷内页码，按 source_path/source_sha256 精确绑定，不读取 PBS 的 p 来推算。多分卷仅接受唯一授权 PDF 与 MinerU_<原PDF文件名stem>__<14位时间戳>.json 的相同文件名及严格递增归档顺序，逐卷原始 SHA、连续局部页序及基础块来源必须一致。公开投影携带 sourceVolumes（sourcePath/sourceSha256/pageOffset/pageCount）及每框源页/全局页。PDF.js 核对实际总页数，并在请求多卷覆盖框及原生文本/公式证据时校验真实页面宽高比（允许2%尺寸取整误差）；同名同序契约不是扫描内容逐页认证。无法映射时保留 PDF 原文及正常页码工具栏，禁止覆盖框、公式及原生框内提取，明确仅原文。取消复用 Viewer 的200页固定定位上限，按实际 numPages 校验。现有逻辑PBS可能仍为重复的卷内p，不自动重排，不改基础表、逻辑表、用户数据或WP08A分段读取。

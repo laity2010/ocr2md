@@ -1069,10 +1069,13 @@ async function ensureBase(path,{startup=false}={}){
     if(pdfPort&&pdfPort.getState().workspace!==path){
       void (async()=>{
         try{
-          const projection=await request('pdf-map',path);
+          let projection=null,reason='';
+          try{projection=await request('pdf-map',path);}catch(error){reason=error.message;}
           if(persistedDirectory()!==path)return;
-          latexEvidence=projection.formulaBlocks||[];
-          const loaded=await pdfPort.load(path,projection);
+          latexEvidence=[];
+          const loaded=await pdfPort.load(path,projection,reason);
+          if(persistedDirectory()!==path)return;
+          latexEvidence=loaded&&pdfPort.getState().mappingReady?pdfPort.getFormulaBlocks():[];
           if(bound===path&&['latex','table'].includes(agView)&&logicalState){
             // Repaint once native PDF is ready. Reuse the same projected
             // rows if the CM6 revision and OCR evidence did not change.

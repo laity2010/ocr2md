@@ -87,11 +87,11 @@ def server(folder,port=0):
             self.path=parsed.path.removeprefix('/labs/lab-ocr-v2')
             return super().do_GET() if self.command=='GET' else super().do_HEAD()
         def send_response(self,code,message=None):
-            if self.path.startswith('/labs/lab-ocr-v2/api/mineru-base/pdf'):self.pdf_stat['status']=code
+            if urlsplit(self.path).path=='/labs/lab-ocr-v2/api/mineru-base/pdf':self.pdf_stat['status']=code
             return super().send_response(code,message)
         def end_headers(self):
             super().end_headers()
-            if self.path.startswith('/labs/lab-ocr-v2/api/mineru-base/pdf'):self.pdf_stat['headers_done']=True
+            if urlsplit(self.path).path=='/labs/lab-ocr-v2/api/mineru-base/pdf':self.pdf_stat['headers_done']=True
         def __init__(self,*args,**kwargs):super().__init__(*args,directory=str(ROOT/'labs/lab-ocr-v2/dist'),**kwargs)
         do_GET=do_HEAD=do_POST=process
     http=ThreadingHTTPServer(('127.0.0.1',port),Handler);http.stats=stats

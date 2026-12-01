@@ -675,7 +675,7 @@ def rebuild_logical_only(folder:Path,payload,common):
             db.rollback()
             raise
 
-def open_verified_pdf(folder:Path):
+def find_pdf_path(folder:Path):
     """Open the one PDF directly under an F02-authorized book folder.
 
     Not a general-purpose file API: no filename user argument or path escape,
@@ -694,6 +694,11 @@ def open_verified_pdf(folder:Path):
     if len(candidates)!=1:raise BaseError(409,'检测到多个 PDF 文件，禁止猜测对应 MinerU 来源')
     path=candidates[0]
     if path.is_symlink():raise BaseError(403,'PDF 文件不允许是符号链接')
+    return path
+
+
+def open_verified_pdf(folder:Path):
+    path=find_pdf_path(folder)
     fd=os.open(path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0))
     try:
         info=os.fstat(fd)
@@ -757,8 +762,13 @@ def existing_pdf_map(folder:Path):
     if path.is_symlink():raise BaseError(403,'数据库不允许是符号链接')
     with closing(sqlite3.connect('file:'+str(path)+'?mode=ro',uri=True)) as db:
         db.row_factory=sqlite3.Row
-        assert_schema(db)
-        try:return project_pdf(db)
+        meta=assert_schema(db)
+        name=None
+        if len(meta.get('sources',[]))>1:
+            name=find_pdf_path(folder).name
+            pdf,_=open_verified_pdf(folder)
+            pdf.close()
+        try:return project_pdf(db,pdf_name=name)
         except PDFProjectionError as err:raise BaseError(409,str(err)) from err
 
 STRUCTURE_FIELDS=('parentId','logicalOrder','p','b','s')
