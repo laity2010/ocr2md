@@ -56,14 +56,16 @@ try{
        }
        return r.fulfill({json:{schema:'ocr2md-transm/v1',state:'adopted',task_id:task(p.workspace),adoption_revision:revision(p.workspace),updated:p.changes.length}});
      }
-     const present=saved.has(p.workspace),plan_sha256=createHash('sha256').update(p.workspace+p.mode+String(present)).digest('hex');
-     const inserted=present?0:2,updated=present&&p.mode==='full'?2:0,skipped=present&&p.mode==='incremental'?2:0;
+     const present=saved.has(p.workspace),stored=saved.get(p.workspace),plan_sha256=createHash('sha256').update(p.workspace+p.mode+revision(p.workspace)).digest('hex');
+     const inserted=present?0:2,updated=0,skipped=present?stored.rows.length:0;
+     const reset_adoptions=present&&p.mode==='full'?stored.rows.reduce((n,r)=>n+(r.adopted_corrected??0)+(r.adopted_translated??0),0):0;
      const result={schema:'ocr2md-transm/v1',state:operation==='import'?'imported':'preview',mode:p.mode,task_id:task(p.workspace),plan_sha256,table_exists:present||operation==='import',
-       files:[{file:'gpt.json',AI_ID:'gpt',state:'valid',sha256:'c'.repeat(64),count:2,inserted,updated,skipped,changed_fingerprint:0},{file:'bad.json',state:'rejected',sha256:null,count:0,error:'占位符缺失'}],inserted,updated,skipped,changed_fingerprint:0,rejected_files:1};
+       files:[{file:'gpt.json',AI_ID:'gpt',state:'valid',sha256:'c'.repeat(64),count:2,inserted,updated,skipped,changed_fingerprint:0},{file:'bad.json',state:'rejected',sha256:null,count:0,error:'占位符缺失'}],inserted,updated,skipped,changed_fingerprint:0,rejected_files:1,reset_adoptions};
      if(operation==='import'){
        assert.deepEqual(p,{workspace:p.workspace,mode:p.mode,plan_sha256});
        if(failImport){failImport=false;return r.fulfill({status:409,json:{error:'导入预检已变化'}});}
-       saved.set(p.workspace,existing(p.workspace));
+       if(!present)saved.set(p.workspace,existing(p.workspace));
+       else if(p.mode==='full')for(const row of stored.rows){if(row.adopted_corrected)row.adopted_corrected=0;if(row.adopted_translated)row.adopted_translated=0;}
      }else assert.deepEqual(p,{workspace:p.workspace,mode:p.mode});
      return r.fulfill({json:result});
    });
@@ -240,8 +242,14 @@ try{
    await option(settings).waitFor({state:'attached'});
    await chooseNav(settings,'transm');await checkRows();
    await openTransm(workspace);await info('没有需要写入');assert(await button('增量导入').isDisabled());
-   await modal.getByLabel('导入方式').selectOption('full');await info('请确认导入');assert.match(await modal.locator('.translation-transm-report').textContent(),/更新 2/);
-   await button('全量初始化').click();await info('导入完成');await button('关闭').click();await checkRows();
+   // Even with byte-identical answers and no saved marks, full init clears
+   // the current CM6 undo history, despite unchanged server revision.
+   assert.equal(await workspace.locator('#undo').isDisabled(),false);
+   await modal.getByLabel('导入方式').selectOption('full');await info('请确认导入');assert.match(await modal.locator('.translation-transm-report').textContent(),/更新 0/);
+   assert.equal(await button('全量初始化').isEnabled(),true);
+   await button('全量初始化').click();await info('导入完成');await button('关闭').click();await waitStatus('✓ 翻译表 ·');
+   assert.equal(await workspace.locator('#undo').isDisabled(),true);assert.equal(await workspace.locator('#redo').isDisabled(),true);
+   await checkRows();
    await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
    // Wait for actual explicit settings persistence, not the previous table status.
    await page.locator('#global-save').click();
@@ -262,6 +270,20 @@ try{
    assert.equal(await persisted.isChecked(),true);
    assert.equal(await workspace.locator('#transm-md-preview p').textContent(),'Heading abc.');
    assert.equal(await workspace.locator('#undo').isDisabled(),true);
+   // Full initialization with identical answer bytes clears saved marks
+   // and reprojects RAW; scanning or cancelling must not clear them.
+   await openTransm(workspace);await info('没有需要写入');await modal.getByLabel('导入方式').selectOption('full');await info('请确认导入');
+   assert.match(await modal.locator('.translation-transm-report').textContent(),/重置采用标记 1/);
+   assert.equal(saved.get('/demo/books/b').rows.find(x=>x.AI_ID==='gpt').adopted_corrected,1);
+   await button('取消').click();assert.equal(await persisted.isChecked(),true);
+   await openTransm(workspace);await info('没有需要写入');await modal.getByLabel('导入方式').selectOption('full');await info('请确认导入');
+   await button('全量初始化').click();await info('导入完成');await button('关闭').click();await waitStatus('✓ 翻译表 ·');
+   assert.equal(await persisted.isChecked(),false);
+   assert.equal(await workspace.locator('#transm-md-preview p').textContent(),'Heding! abc?');
+   assert.equal(await workspace.locator('#undo').isDisabled(),true);
+   assert.equal(await workspace.locator('#redo').isDisabled(),true);
+   assert.equal(saved.get('/demo/books/b').rows.find(x=>x.AI_ID==='gpt').adopted_corrected,0);
+   await persisted.check();await waitStatus('校正采用已保存');
    // Failed idle save retains the new choice and allows explicit retry.
    failAdopt=true;
    await persisted.uncheck();
@@ -294,7 +316,7 @@ try{
    await page.locator('#global-save').click();await waitStatus('已保存');
    await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
    denied=true;await bind('/demo/books/d','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
-   assert.equal(requests.filter(x=>x.operation==='import').length,3);assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
+   assert.equal(requests.filter(x=>x.operation==='import').length,4);assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
    console.log('LAB_TRANSM_IMPORT_BROWSER_PASS',name,'existing rows, both modes, failure, cancel, reload, directory isolation');
   }finally{await browser.close();}
  }

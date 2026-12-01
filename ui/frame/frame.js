@@ -33,7 +33,7 @@ let settings=null,loadingSettings=null,currentModule='frame';
 // announcements without touching the shared status or Save component.
 let probeGeneration=0,selectedPath='',verifiedPath='',table=null,tablePath='',tableRequest=null;
 let startup=true;
-const transmActions=createTransmActions(requestTransm,topStatus,ctx=>void refreshTransm(ctx.path,ctx.taskId,{announce:false}));
+const transmActions=createTransmActions(requestTransm,topStatus,(ctx,result)=>void refreshTransm(ctx.path,ctx.taskId,{announce:false,reset:result.mode==='full'}));
 function openTransmActions(){
   if(frame.hasPending()){topStatus('● 请先保存校正采用，再导入答卷','warning');return;}
   if(verifiedPath)transmActions.open({path:verifiedPath,taskId:tableRequest?null:table?.taskId??null});
@@ -55,15 +55,15 @@ function syncNavigation(){
   }
 }
 function clearTable(){tableRequest?.abort();tableRequest=null;table=null;tablePath='';transmActions.close();frame.setTransmRows(null);}
-function enterTransm(){
+function enterTransm({reset=false}={}){
   if(table?.state!=='ready')return;
   currentModule='transm';$('settings-workspace').hidden=true;$('workspace').hidden=false;const path=verifiedPath,taskId=table.taskId;
-  frame.setTransmRows(table.rows,table.comparison,{key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,
+  frame.setTransmRows(table.rows,table.comparison,{key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,reset,
     save:(revision,changes)=>saveTransmAdoptions(path,taskId,revision,changes),report:topStatus});
   topStatus('✓ 翻译表 · '+table.rows.length+' 条 · 当前 '+table.rows.filter(r=>!r.stale).length+' · 旧指纹 '+table.rows.filter(r=>r.stale).length,'ok');
   syncNavigation();frame.activate();
 }
-async function refreshTransm(path,taskId=null,{open=false,announce=true}={}){
+async function refreshTransm(path,taskId=null,{open=false,announce=true,reset=false}={}){
   if(!path||path!==verifiedPath||path!==selectedPath)return;
   tableRequest?.abort();const controller=new AbortController();tableRequest=controller;
   frame.setLocked(true);
@@ -75,7 +75,8 @@ async function refreshTransm(path,taskId=null,{open=false,announce=true}={}){
     if(!current())return;
     table=loaded;tablePath=path;syncNavigation();
     if(table.state==='ready'){
-      if(open||currentModule==='transm')enterTransm();
+      if(open||currentModule==='transm')enterTransm({reset});
+      else if(reset)frame.setTransmRows(null);
       else if(announce)topStatus('✓ 已有翻译表 · '+table.rows.length+' 条 · 可直接加载','ok');
     }else{
       frame.setTransmRows(null);

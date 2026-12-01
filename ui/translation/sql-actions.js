@@ -69,16 +69,17 @@ export function createTransmActions(request,onStatus,onImported=()=>{}){
   const report=document.createElement('pre');report.className='translation-transm-report';buttons.before(report);
   recheck.textContent='重新扫描';recheck.hidden=false;
   let context=null,plan=null,controller=null,busy=false,writing=false;
+  const canApply=value=>!!value&&(value.inserted+value.updated>0||value.mode==='full'&&value.table_exists);
   function paint(){
     mode.disabled=!context?.taskId||writing;
     recheck.disabled=!context?.taskId||writing;
     init.textContent=mode.value==='full'?'全量初始化':'增量导入';
-    init.disabled=busy||!plan||plan.inserted+plan.updated===0;
+    init.disabled=busy||!canApply(plan);
     close.disabled=writing;
-    warning.textContent=mode.value==='full'?'全量允许更新同指纹结果，保留未交付结果及历史。':'增量只导入缺失或指纹变化的结果，已有完整结果跳过。';
+    warning.textContent=mode.value==='full'?'全量初始化清零当前任务的校正及译文采用标记，重新开始审阅；保留未交付答卷和旧指纹历史。此操作不可撤销。':'增量只导入缺失或指纹变化的结果，已有完整结果跳过。';
   }
   function render(value){
-    report.textContent=['新增 '+value.inserted+' · 更新 '+value.updated+' · 跳过 '+value.skipped+' · 指纹变化 '+value.changed_fingerprint+' · 拒绝文件 '+value.rejected_files,
+    report.textContent=['新增 '+value.inserted+' · 更新 '+value.updated+' · 跳过 '+value.skipped+' · 指纹变化 '+value.changed_fingerprint+' · 拒绝文件 '+value.rejected_files+' · 重置采用标记 '+value.reset_adoptions,
       ...value.files.map(f=>f.state==='valid'?
         f.file+' / '+f.AI_ID+'：有效句 '+f.count+' · 新增 '+f.inserted+' · 更新 '+f.updated+' · 跳过 '+f.skipped+' · 指纹变化 '+f.changed_fingerprint:
         f.file+'：拒绝 · '+f.error)].join('\n');
@@ -89,7 +90,7 @@ export function createTransmActions(request,onStatus,onImported=()=>{}){
     if(dialog.open)dialog.close();
   }
   async function run(importing=false){
-    if(!context?.taskId||writing||importing&&(!plan||busy))return;
+    if(!context?.taskId||writing||importing&&(!canApply(plan)||busy))return;
     const previous=plan;controller?.abort();const token=new AbortController();controller=token;
     const currentContext=context,selected=mode.value;
     const current=()=>controller===token&&context===currentContext&&dialog.open;
@@ -101,10 +102,10 @@ export function createTransmActions(request,onStatus,onImported=()=>{}){
       if(!current())return;
       render(result);
       if(importing){
-        info.textContent='导入完成。';close.textContent='关闭';
+        info.textContent=selected==='full'?'导入完成。已全量初始化，重置采用标记 '+result.reset_adoptions+' 项。':'导入完成。';close.textContent='关闭';
         onStatus('✓ transm 导入完成 · 新增 '+result.inserted+' · 更新 '+result.updated+' · 跳过 '+result.skipped+' · 拒绝文件 '+result.rejected_files,'ok');
-        onImported(currentContext);
-      }else{plan=result;info.textContent='预检完成'+(result.inserted+result.updated?'，请确认导入。':'，没有需要写入的结果。');}
+        onImported(currentContext,result);
+      }else{plan=result;info.textContent='预检完成'+(canApply(result)?'，请确认导入。':'，没有需要写入的结果。');}
     }catch(error){
       if(current()){
         info.textContent=(importing?'导入未确认，请重新扫描：':'扫描失败：')+error.message;

@@ -111,8 +111,8 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   observer.observe(container);
   return Object.freeze({setTransmRows(rows,next=null,options={}){
     const previous=active;
-    const reuse=next&&session&&options.key&&options.key===sessionKey&&options.revision===session.revision();
-    if(!reuse&&next!==comparison){
+    const reuse=!options.reset&&next&&session&&options.key&&options.key===sessionKey&&options.revision===session.revision();
+    if(!reuse&&(next!==comparison||options.reset)){
       if(session?.pending())throw Error('采用尚未保存，禁止替换会话');
       session?.dispose();session=next?createAdoptionSession(next,{rows:rows??[],...options}):null;
       comparison=next;sessionKey=options.key??null;

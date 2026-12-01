@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {requestTransm,loadTransm,saveTransmAdoptions} from '../ui/translation/transm-client.js';
 const source_rows=[{source_line:1,sentence_index:0,raw:'Heding',protected:[],translatable:true}];
 const taskId='a'.repeat(64),plan='b'.repeat(64),context={path:'/book',taskId};
-const report=(state='preview')=>({schema:'ocr2md-transm/v1',state,mode:'incremental',task_id:taskId,plan_sha256:plan,files:[],inserted:1,updated:0,skipped:0,changed_fingerprint:0,rejected_files:0});
+const report=(state='preview')=>({schema:'ocr2md-transm/v1',state,mode:'incremental',task_id:taskId,plan_sha256:plan,files:[],inserted:1,updated:0,skipped:0,changed_fingerprint:0,rejected_files:0,reset_adoptions:0,table_exists:true});
 test('WP06A fixed request parameters and plan-bound receipt',async()=>{
  const requests=[];
  const fetcher=async(url,o)=>{requests.push([url,o.method,o.credentials,JSON.parse(o.body)]);return {ok:true,json:async()=>report(url.endsWith('/import')?'imported':'preview')};};
@@ -58,4 +58,13 @@ test('adoption save is explicit and compare-and-swap bound, rejects invalid rece
  assert.equal(ack.adoption_revision,next);
  await assert.rejects(saveTransmAdoptions('/book',taskId,revision,changes,{fetcher:async()=>({ok:false,status:409,json:async()=>({error:'采用冲突'})})}),/冲突/);
  await assert.rejects(saveTransmAdoptions('/book',taskId,revision,changes,{fetcher:async()=>({ok:true,json:async()=>({...receipt,task_id:next})})}),/回执/);
+});
+
+test('full initialization requires an explicit reset count and incremental cannot reset',async()=>{
+ const reply={...report(),mode:'full',inserted:0,updated:0,skipped:2,reset_adoptions:1};
+ const mock=value=>async()=>({ok:true,json:async()=>value});
+ const value=await requestTransm('preview',context,'full',undefined,undefined,{fetcher:mock(reply)});
+ assert.equal(value.reset_adoptions,1);
+ await assert.rejects(requestTransm('preview',context,'full',undefined,undefined,{fetcher:mock({...reply,reset_adoptions:undefined})}),/回执/);
+ await assert.rejects(requestTransm('preview',context,'incremental',undefined,undefined,{fetcher:mock({...reply,mode:'incremental'})}),/回执/);
 });

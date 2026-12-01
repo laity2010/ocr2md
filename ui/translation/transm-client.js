@@ -8,8 +8,8 @@ export async function requestTransm(operation,{path,taskId},mode,signal,plan,{fe
   const value=await response.json().catch(()=>null);
   if(!response.ok)throw Error(value?.error||'HTTP '+response.status);
   if(signal?.aborted)throw Error('请求已取消');
-  const counts=['inserted','updated','skipped','changed_fingerprint','rejected_files'];
-  if(value?.schema!=='ocr2md-transm/v1'||value.state!==(operation==='import'?'imported':'preview')||value.task_id!==taskId||value.mode!==mode||!digest(value.plan_sha256)||operation==='import'&&value.plan_sha256!==plan||!Array.isArray(value.files)||!counts.every(k=>Number.isSafeInteger(value[k])&&value[k]>=0))throw Error('校译导入回执不匹配当前任务');
+  const counts=['inserted','updated','skipped','changed_fingerprint','rejected_files','reset_adoptions'];
+  if(value?.schema!=='ocr2md-transm/v1'||value.state!==(operation==='import'?'imported':'preview')||value.task_id!==taskId||value.mode!==mode||!digest(value.plan_sha256)||operation==='import'&&value.plan_sha256!==plan||!Array.isArray(value.files)||!counts.every(k=>Number.isSafeInteger(value[k])&&value[k]>=0)||typeof value.table_exists!=='boolean'||mode==='incremental'&&value.reset_adoptions!==0)throw Error('校译导入回执不匹配当前任务');
   return value;
 }
 

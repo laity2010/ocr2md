@@ -197,13 +197,28 @@ class TransmTests(unittest.TestCase):
         self.assertEqual(self.path.read_bytes(),frozen)
         save(ack['adoption_revision'],[change('adopted_corrected','muse')])
         self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,1)})
-        self.assertEqual(self.preview('full')['updated'],0)
-        self.apply('full');self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,1)})
-        # Reimport changes only the selected translated value, not corrected.
-        self.put('muse',self.answer('muse',suffix=' NEW'))
-        self.apply('full');self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,0)})
-        current=self.load();save(current['adoption_revision'],[change('adopted_corrected',None)])
+        unchanged=self.path.read_bytes()
+        self.assertEqual(self.preview('incremental')['reset_adoptions'],0)
+        self.apply('incremental');self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(1,1)})
+        p=self.preview('full');self.assertEqual(p['updated'],0);self.assertEqual(p['reset_adoptions'],2)
+        self.assertEqual(self.path.read_bytes(),unchanged)
+        # A different choice after preview invalidates the reset plan.
+        save(self.load()['adoption_revision'],[change('adopted_corrected','gpt')])
+        before_drift=self.path.read_bytes()
+        with self.assertRaises(runtime.TranslationError):self.apply('full',p)
+        self.assertEqual(self.path.read_bytes(),before_drift)
+        p=self.preview('full');self.assertEqual(p['reset_adoptions'],2)
+        with closing(sqlite3.connect(self.path)) as db:before_rows=transm.stored_rows(db)[1]
+        with patch.object(transm,'stored_rows',side_effect=[(True,before_rows),(True,[])]):
+            with self.assertRaises(runtime.TranslationError):self.apply('full',p)
+        self.assertEqual(self.path.read_bytes(),before_drift)
+        self.assertEqual(self.apply('full',p)['reset_adoptions'],2)
         self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(0,0)})
+        self.assertEqual(self.preview('full')['reset_adoptions'],0)
+        self.assertEqual(self.apply('full')['updated'],0)
+        self.put('muse',self.answer('muse',suffix=' NEW'))
+        save(self.load()['adoption_revision'],[change('adopted_corrected','muse'),change('adopted_translated','muse')])
+        self.apply('full');self.assertEqual(flags(self.load()),{'gpt':(0,0),'muse':(0,0)})
         self.assertEqual(self.upstream(),source)
         self.assertEqual((self.trans/'sentences.json').read_bytes(),files['sentences.json'])
         with closing(sqlite3.connect(self.path)) as db:
@@ -224,6 +239,26 @@ class TransmTests(unittest.TestCase):
         fresh=self.load();before=self.path.read_bytes()
         with self.assertRaises(runtime.TranslationError):transm.save_adoptions(self.folder,self.read_preparation,fresh['adoption_revision'],[change])
         self.assertEqual(self.path.read_bytes(),before)
+
+    def test_full_reset_current_only_preserves_historical_and_missing_answers(self):
+        self.put('gpt');self.put('muse');self.apply()
+        old=self.load();first=old['rows'][0]
+        key={k:first[k] for k in ('source_line','sentence_index','fingerprint')}
+        transm.save_adoptions(self.folder,self.read_preparation,old['adoption_revision'],[{**key,'field':'adopted_corrected','AI_ID':'gpt'}])
+        self.install_source('Alpha $y$ words. Another sentence.\nSecond line.\n',replace=True)
+        self.put('gpt');self.put('muse');self.apply('full')
+        loaded=self.load();current=next(r for r in loaded['rows'] if r['source_line']==first['source_line'])
+        k={f:current[f] for f in ('source_line','sentence_index','fingerprint')}
+        transm.save_adoptions(self.folder,self.read_preparation,loaded['adoption_revision'],[{**k,'field':'adopted_corrected','AI_ID':'muse'},{**k,'field':'adopted_translated','AI_ID':'gpt'}])
+        (self.trans/'muse.json').unlink()
+        before=self.load();upstream=self.upstream();files={f.name:f.read_bytes() for f in self.trans.iterdir()}
+        p=self.preview('full');self.assertEqual(p['updated'],0);self.assertEqual(p['reset_adoptions'],2)
+        self.apply('full',p);after=self.load()
+        self.assertEqual(after['stale_rows'],before['stale_rows'])
+        self.assertTrue(any(r['adopted_corrected'] for r in after['stale_rows']))
+        self.assertTrue(all(r['adopted_corrected']==r['adopted_translated']==0 for r in after['rows']))
+        self.assertEqual([{k:r[k] for k in transm.FIELDS} for r in before['rows']],[{k:r[k] for k in transm.FIELDS} for r in after['rows']])
+        self.assertEqual(self.upstream(),upstream);self.assertEqual({f.name:f.read_bytes() for f in self.trans.iterdir()},files)
 
     def test_public_read_port_and_retirement_gate(self):
         with patch.object(runtime,'public_get',return_value=(200,self.table)) as get:

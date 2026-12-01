@@ -205,11 +205,20 @@ def plan(folder,table,common,mode,exists,stored):
         else:action='skipped'
         counts[action]+=1;by_file[row[3]][action]+=1
         if action!='skipped':actions.append((action,row))
+    # Match exactly the current-row identity used by load_results. A task
+    # can reuse unchanged fingerprints from older document-wide task IDs.
+    # Historical fingerprints/languages are never reset.
+    resets=[r[:len(KEY)] for r in stored
+            if mode=='full' and r[4]==task['target_language']
+            and r[:2] in index and r[2]==index[r[:2]][1]
+            and any(r[len(FIELDS):])]
+    reset_adoptions=sum(sum(old[key][len(FIELDS):]) for key in resets)
     token=sha(canonical({'mode':mode,'task_id':task['task_id'],'input_sha256':input_sha,'files':files,'stored':stored,'exists':exists}))
     report={'schema':SCHEMA,'mode':mode,'task_id':task['task_id'],'plan_sha256':token,'table_exists':exists,
             'files':files,'inserted':counts['inserted'],'updated':counts['updated'],'skipped':counts['skipped'],
-            'changed_fingerprint':counts['changed_fingerprint'],'rejected_files':sum(f['state']=='rejected' for f in files)}
-    return report,actions
+            'changed_fingerprint':counts['changed_fingerprint'],'rejected_files':sum(f['state']=='rejected' for f in files),
+            'reset_adoptions':reset_adoptions}
+    return report,actions,resets
 
 def import_results(folder,reader,common,mode,expected_plan=None):
     """Preview is read-only. Apply repeats the plan under a reserved lock."""
@@ -219,10 +228,10 @@ def import_results(folder,reader,common,mode,expected_plan=None):
         try:
             exists,stored=stored_rows(db)
             table=reader()
-            report,actions=plan(folder,table,common,mode,exists,stored)
+            report,actions,resets=plan(folder,table,common,mode,exists,stored)
             if writing:
                 if report['plan_sha256']!=expected_plan:raise TranslationError(409,'导入预检已变化，请重新扫描；未写入')
-                if actions:
+                if actions or resets:
                     if not exists:db.execute(DDL_FLAGS)
                     flagged=flags_exist(db)
                     wanted={r[:len(KEY)]:r for r in stored}
@@ -234,6 +243,9 @@ def import_results(folder,reader,common,mode,expected_plan=None):
                             db.execute(UPDATE,row[len(KEY):]+key)
                             if flagged:db.execute('UPDATE transm SET adopted_corrected=?, adopted_translated=? WHERE '+' AND '.join(k+'=?' for k in KEY),flags+key)
                         wanted[key]=(*row,*flags)
+                    for key in resets:
+                        db.execute('UPDATE transm SET adopted_corrected=0, adopted_translated=0 WHERE '+' AND '.join(k+'=?' for k in KEY),key)
+                        wanted[key]=(*wanted[key][:len(FIELDS)],0,0)
                     if stored_rows(db)[1]!=sorted(wanted.values(),key=lambda r:r[:len(KEY)]):
                         raise TranslationError(409,'transm 回读不一致')
                 if identity(path)!=ident:raise TranslationError(409,'SQLite 文件已切换')
