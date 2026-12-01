@@ -97,3 +97,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E9 · MD 预览本地媒体
 
 校译州的 Markdown renderer 保留原始相对链接，预览层在 DOMPurify 清理后、进入实际 DOM 前，以当前 F02 已授权资料目录为上下文，映射合法 media/<24位小写十六进制>.(jpg|jpeg|png|gif|webp) 到审阅州公开只读 GET /labs/lab-ocr-v2/api/mineru-base/media-file?workspace=...&path=...。复用现有 Frame Cookie 与 V2 媒体字节服务，不新增后端、不访问其他州私有表、不下载或改写媒体。其他图片 URL 沿用原 renderer；本航点不新增远端 CDN 缓存查询。缓存相同文本时也核对资料目录，解绑/换目录清空旧预览，不将旧目录图片带入新目录。源码、RAW、SQL、采用与预览筛选/定位不变：「全部」未勾选时仅渲染可见争议行。测试：transm-media-url.test.mjs、lab-transm-media.browser.test.mjs 双浏览器实际图片解码、标准 Markdown 与 HTML 图片、相对路径未改写、过滤/定位/目录隔离、无业务写入；复用 V2 已有 test_v2_media.py 只读媒体端口测试。
+
+## WP07F1R · 公共组件浏览 SQL
+
+从 71aa7d1f 稳定基线接入 WP07F0 已验收公共 AG 浏览组件，固定 V2 Git ec5ee2942099876ccc30b9a3cc63eb5ee11a8b47 的 ui/shared/ag-table-browser.js（同一 Git blob b4112697f4adb107c7413f2098b82208eb4d1393）。以 Git 版本化源包接入本州，source.json 记录来源与模块及原 CSS/EnumCheckboxFilter 的 SHA256；不直接加载活动兄弟工作树，不改写公共组件，不新建 AG 实现。ui/transm/table-schema.js 只注册 transm 表名、11 个物理字段、联合主键、列显示策略和一个派生旧指纹状态。公共 mountAGTableBrowser、setColumns、setRows 承担实际表浏览。导航在已授权且 load 返回 ready 时显示「浏览 SQL」；独立全幅 AG 模块，原校正布局与默认恢复不变。浏览时重新只读 GET transm/load，含当前和历史记录及持久化采用标记；未保存采用时拒绝浏览并提示保存，不由浏览触发写入。离开销毁网格，旧目录响应不得污染新目录；原 SQL 组导入入口、设置、CM6 采用/历史和所有上游不变。无新 API、数据库表或写路径。直接版本哈希测试与双浏览器真实数据行、原生筛选/排序、只读、待保存保护、标记回读及目录隔离验收。WP07F1 独立 AG 失败归档不作为实现来源。

@@ -11,6 +11,8 @@ import {frameDirectoryPort} from './directory-port.js';
 import {frameWorkspaceIO} from './workspace-io.js';
 import {createFrameStatus} from './global-status.js';
 import {enhanceNavigationSelect} from '../wcp-navigation-select.js';
+import {mountAGTableBrowser} from '../shared/ag-table-browser.js';
+import {transmTable} from '../transm/table-schema.js';
 const $=id=>document.getElementById(id);
 const globalStatus=createFrameStatus($('status'));
 const topStatus=(message,kind='info')=>globalStatus.publish(message,kind);
@@ -40,24 +42,44 @@ function openTransmActions(){
 }
 function wireTransm(select){wireSQLGroup(select,()=>{},{transm:openTransmActions});}
 wireTransm(frameFileSelect);
+const sqlRoot=$('sql-workspace'),sqlNav=sqlRoot.querySelector('.ocr-source-file-select'),sqlHost=sqlRoot.querySelector('.ocr-outline-grid');
+sqlNav.append(...[...frameFileSelect.children].map(child=>child.cloneNode(true)));
+sqlNav.addEventListener('change',()=>{if(['settings','transm','sql'].includes(sqlNav.value))void showModule(sqlNav.value);});
+enhanceNavigationSelect(sqlNav,{search:true,kind:'files'});wireTransm(sqlNav);
+let sqlBrowser=null;
+function hideSql(){
+  sqlRoot.hidden=true;sqlBrowser?.dispose();sqlBrowser=null;delete sqlHost.ocrTableBrowserPort;
+}
+function enterSql(){
+  if(currentModule!=='sql'||table?.state!=='ready'||tablePath!==verifiedPath)return;
+  $('workspace').hidden=true;$('settings-workspace').hidden=true;sqlRoot.hidden=false;
+  if(!sqlBrowser){
+    sqlBrowser=mountAGTableBrowser(sqlHost,{getRowId:transmTable.getRowId});
+    sqlBrowser.port.setColumns(transmTable.columns,transmTable.name);
+    sqlHost.ocrTableBrowserPort=sqlBrowser.port;
+  }
+  sqlBrowser.port.setRows(table.rows);
+  topStatus('✓ 浏览 SQL · '+transmTable.name+' · '+table.rows.length+' 条 · 只读','ok');
+  syncNavigation();
+}
 function syncNavigation(){
-  for(const select of [frameFileSelect,$('settings-workspace').querySelector('.ocr-source-file-select')]){
+  for(const select of [frameFileSelect,$('settings-workspace').querySelector('.ocr-source-file-select'),sqlNav]){
     if(!select)continue;
     select.querySelector('optgroup[label="transm"]')?.remove();
     if(verifiedPath){
       const group=document.createElement('optgroup');group.label='transm';
-      if(table?.state==='ready')group.append(new Option('翻译表','transm'));
+      if(table?.state==='ready')group.append(new Option('翻译表','transm'),new Option('浏览 SQL','sql'));
       else{const hint=new Option('导入校译结果（点击组标题）','transm-empty');hint.disabled=true;group.append(hint);}
       select.prepend(group);
     }
-    select.value=select===frameFileSelect?(table?.state==='ready'?'transm':''):'settings';
+    select.value=select===frameFileSelect?(table?.state==='ready'?'transm':''):select===sqlNav?(table?.state==='ready'?'sql':''):'settings';
     select.ocrNavigationSelect?.refresh();
   }
 }
-function clearTable(){tableRequest?.abort();tableRequest=null;table=null;tablePath='';transmActions.close();frame.setTransmRows(null);}
+function clearTable(){tableRequest?.abort();tableRequest=null;table=null;tablePath='';transmActions.close();hideSql();frame.setTransmRows(null);}
 function enterTransm({reset=false}={}){
   if(table?.state!=='ready')return;
-  currentModule='transm';$('settings-workspace').hidden=true;$('workspace').hidden=false;const path=verifiedPath,taskId=table.taskId;
+  currentModule='transm';hideSql();$('settings-workspace').hidden=true;$('workspace').hidden=false;const path=verifiedPath,taskId=table.taskId;
   frame.setTransmRows(table.rows,table.comparison,{workspace:path,key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,reset,
     save:(revision,changes)=>saveTransmAdoptions(path,taskId,revision,changes),report:topStatus});
   topStatus('✓ 翻译表 · '+table.rows.length+' 条 · 当前 '+table.rows.filter(r=>!r.stale).length+' · 旧指纹 '+table.rows.filter(r=>r.stale).length,'ok');
@@ -76,17 +98,18 @@ async function refreshTransm(path,taskId=null,{open=false,announce=true,reset=fa
     table=loaded;tablePath=path;syncNavigation();
     if(table.state==='ready'){
       if(open||currentModule==='transm')enterTransm({reset});
+      else if(currentModule==='sql'){if(reset)frame.setTransmRows(null);enterSql();}
       else if(reset)frame.setTransmRows(null);
       else if(announce)topStatus('✓ 已有翻译表 · '+table.rows.length+' 条 · 可直接加载','ok');
     }else{
       frame.setTransmRows(null);
-      if(currentModule==='transm'){currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
+      if(['transm','sql'].includes(currentModule)){currentModule='settings';hideSql();$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
       if(announce)topStatus('尚无翻译表 · 点击 transm 组导入校译结果','warning');
     }
   }catch(error){
     if(!current())return;
     table=null;tablePath='';frame.setTransmRows(null);
-    if(currentModule==='transm'){currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
+    if(['transm','sql'].includes(currentModule)){currentModule='settings';hideSql();$('workspace').hidden=true;$('settings-workspace').hidden=false;settings?.activate();}
     syncNavigation();topStatus('翻译表加载失败：'+error.message+' · 请核验待译工作台前置任务','error');
   }finally{if(tableRequest===controller){tableRequest=null;frame.setLocked(false);}}
 }
@@ -194,7 +217,7 @@ function mountSettingsNavigation(){
   // Clone only the underlying authoritative select/optgroup, never Tom's DOM.
   select.append(...[...frameFileSelect.children].map(child=>child.cloneNode(true)));
   select.value='settings';
-  select.addEventListener('change',()=>{if(['settings','transm'].includes(select.value))void showModule(select.value);});
+  select.addEventListener('change',()=>{if(['settings','transm','sql'].includes(select.value))void showModule(select.value);});
   const actions=document.createElement('div');actions.className='ocr-source-undo-redo';
   actions.setAttribute('role','group');actions.setAttribute('aria-label','源码撤销与重做');
   for(const [name,action,label] of [['undo',()=>settings?.undo(),'撤销'],
@@ -210,11 +233,19 @@ function mountSettingsNavigation(){
   wireTransm(select);syncNavigation();refreshSettingsHistory();
 }
 async function showModule(name){
+  if(name==='sql'){
+    if(!verifiedPath||tablePath!==verifiedPath||table?.state!=='ready'){syncNavigation();return;}
+    // A read-only view must not trigger a pending review's SQL write.
+    if(frame.hasPending()){syncNavigation();topStatus('● 请先保存校正采用，再浏览 SQL','warning');return;}
+    currentModule='sql';$('workspace').hidden=true;$('settings-workspace').hidden=true;sqlRoot.hidden=false;
+    topStatus('正在读取 transm 表…');syncNavigation();
+    return refreshTransm(verifiedPath,table.taskId);
+  }
   if(name==='transm'){
     if(verifiedPath&&tablePath===verifiedPath&&table?.state==='ready')return refreshTransm(verifiedPath,table.taskId,{open:true});
     return;
   }
-  currentModule='settings';$('workspace').hidden=true;$('settings-workspace').hidden=false;$('global-save').disabled=false;
+  currentModule='settings';tableRequest?.abort();tableRequest=null;hideSql();$('workspace').hidden=true;$('settings-workspace').hidden=false;$('global-save').disabled=false;
   ++probeGeneration;topStatus('正在打开全局设置…');
   try{
     const module=await getSettings();
@@ -234,6 +265,7 @@ $('global-save').addEventListener('click',async()=>{
     if(!settings?.hasUnsaved())return;
   }
   if(currentModule==='transm'){topStatus('✓ 校正采用与已保存标记一致','ok');return;}
+  if(currentModule==='sql'){topStatus('SQL 浏览为只读 · 无需保存','ok');return;}
   if(!settings){topStatus('当前无文档可保存；请打开 settings.json 修改设置');return;}
   if(!settings.hasUnsaved()){topStatus('当前没有待保存的全局设置');return;}
   try{const saved=await settings.save();

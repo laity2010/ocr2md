@@ -112,3 +112,7 @@
   border:1px solid #729386;border-radius:6px;background:#344a40;color:#e5e7eb;
   font:inherit;cursor:pointer}
 #frame-access-open:disabled{opacity:.55;cursor:wait}
+
+/* Public AG browser occupies its own module; original review panes unchanged. */
+#sql-workspace[hidden]{display:none!important}
+#sql-workspace>.ocr-source-file-toolbar{flex:none}

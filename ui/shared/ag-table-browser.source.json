@@ -1,0 +1,11 @@
+{
+  "sourceCommit": "ec5ee2942099876ccc30b9a3cc63eb5ee11a8b47",
+  "gitBlob": "b4112697f4adb107c7413f2098b82208eb4d1393",
+  "agGridCommunity": "36.2.0",
+  "sha256": {
+    "ui/shared/ag-table-browser.js": "e23dad4a59897736ce0899aad5e3dc5fdc988e3c9ce0b7998f5c2826cbf01730",
+    "ui/outline-grid.css": "c47590ce5d606d4dfeeed623dc32f94e03a659478a4129934b65e8f82c9655fb",
+    "ui/ag-enum-filter-shared.css": "edbf013061844dd785209f9139d195ef8772fe84aac765c02f5b56588a1c9d14",
+    "ui/enum-checkbox-filter.js": "8bd5fbd2fbc48049d483352e456e247e2b4cb98caff21a0669b4e3607a37cfdb"
+  }
+}
