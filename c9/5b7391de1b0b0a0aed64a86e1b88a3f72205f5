@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/heads/experiment/lab-sentence","baseline":"c95b7391de1b0b0a0aed64a86e1b88a3f72205f5","event":"START","utc":"2026-12-01T10:04:18.549037+00:00","wp":"WP07F2C","goal":"分句州验证并继承V2全量MDLine权威属性、摘要和坐标；运行路径不重判level、不自动迁移不符属性；已存RAW/仲裁/Schema不变","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/heads/experiment/lab-sentence","baseline":"c95b7391de1b0b0a0aed64a86e1b88a3f72205f5","event":"RUN_START","utc":"2026-12-01T10:06:01.681450+00:00","phase":"wp07f2c-build","step":"6fe6cacd307e451999bf2be13f57df47"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/heads/experiment/lab-sentence","baseline":"c95b7391de1b0b0a0aed64a86e1b88a3f72205f5","event":"RUN_EXIT","utc":"2026-12-01T10:06:11.174419+00:00","phase":"wp07f2c-build","step":"6fe6cacd307e451999bf2be13f57df47","exit_code":0}
