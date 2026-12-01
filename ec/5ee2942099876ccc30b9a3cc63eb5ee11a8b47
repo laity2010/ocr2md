@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"df837b3137ac43e0ae76d6b367e0a789","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ec5ee2942099876ccc30b9a3cc63eb5ee11a8b47","event":"START","utc":"2026-12-01T09:54:54.326305+00:00","wp":"WP07F2B","goal":"审阅州公共MDLine快照补全与前端同一权威索引的type/level/PBS/行类型/标题级别，绑定快照摘要，不改两表、用户数据及下游","retrospective":false}
