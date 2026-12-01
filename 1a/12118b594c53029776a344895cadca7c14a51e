@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"71e6672c64eb4c1e957986a55c3ef595","branch":"refs/heads/experiment/lab-transm","baseline":"1a12118b594c53029776a344895cadca7c14a51e","event":"START","utc":"2026-12-01T06:16:28.201099+00:00","wp":"WP07E9","goal":"复用V2 F02授权公开GET media-file，校译MD预览将合法media相对路径映射当前资料目录，修复图片解码；保持原文及SQL、过滤、定位、仲裁、窗口布局不变","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"71e6672c64eb4c1e957986a55c3ef595","branch":"refs/heads/experiment/lab-transm","baseline":"1a12118b594c53029776a344895cadca7c14a51e","event":"RUN_START","utc":"2026-12-01T06:17:58.488041+00:00","phase":"wp07e9-targeted","step":"97cf7c0b35244607bfd86378370a913b"}
