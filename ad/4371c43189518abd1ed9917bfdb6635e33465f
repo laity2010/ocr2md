@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"5cbc45eea6cf4c18ba477beb87a809f3","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ad4371c43189518abd1ed9917bfdb6635e33465f","event":"START","utc":"2026-12-01T07:42:02.265238+00:00","wp":"WP07F0","goal":"机械提取V2实际AG浏览mount和v2BaseGridPort为公开通用组件；保留Frame源码及V2列宽/过滤/定位/样式/数据权威；校译州后续以固定Git模块接入，不扩大V2 SQL权限","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"5cbc45eea6cf4c18ba477beb87a809f3","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ad4371c43189518abd1ed9917bfdb6635e33465f","event":"RUN_START","utc":"2026-12-01T07:43:57.442269+00:00","phase":"wp07f0-extract-test","step":"57a5701118cf46f6b4b2460b15b26503"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"5cbc45eea6cf4c18ba477beb87a809f3","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ad4371c43189518abd1ed9917bfdb6635e33465f","event":"RUN_EXIT","utc":"2026-12-01T07:44:14.929071+00:00","phase":"wp07f0-extract-test","step":"57a5701118cf46f6b4b2460b15b26503","exit_code":1}
