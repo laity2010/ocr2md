@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"928ba4ca979346508428df946c5e0ee2","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"a2f265c78988ba22750224696c88ea8041df4688","event":"START","utc":"2026-12-01T11:53:11.472695+00:00","wp":"WP08A","goal":"PDF原件授权只读Range与有界内存传输，PDF.js按需加载，复用Main现有传输；不改覆盖框、布局、用户库或网关","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"928ba4ca979346508428df946c5e0ee2","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"a2f265c78988ba22750224696c88ea8041df4688","event":"RUN_START","utc":"2026-12-01T11:54:37.042112+00:00","phase":"wp08a-build","step":"d965ad0722db4f70ad9701defa1c9eeb"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"928ba4ca979346508428df946c5e0ee2","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"a2f265c78988ba22750224696c88ea8041df4688","event":"RUN_EXIT","utc":"2026-12-01T11:54:45.297428+00:00","phase":"wp08a-build","step":"d965ad0722db4f70ad9701defa1c9eeb","exit_code":0}
