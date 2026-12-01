@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"da84cecf48eb4958922dcfdb00ff1c19","branch":"refs/heads/experiment/lab-transm","baseline":"9047f42c947510901181121c3b71c732f2094d7e","event":"START","utc":"2026-12-01T02:29:33.960493+00:00","wp":"WP07E8","goal":"左侧AI比较窗任意原生滚动驱动校正/原句区段相对位置同步；CM6测量、防反馈、焦点切换回顶部、动态AI释放；不改右窗、数据、采用及持久化","retrospective":false}
