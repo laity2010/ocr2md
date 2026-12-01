@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"START","utc":"2026-12-01T09:30:40.212642+00:00","wp":"WP07F2A","goal":"联邦COMM新增MDLine属性权威、全链继承、完整性门禁；仅立法，不改运行代码、数据或发布","retrospective":false}
