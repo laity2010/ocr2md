@@ -58,7 +58,7 @@ function clearTable(){tableRequest?.abort();tableRequest=null;table=null;tablePa
 function enterTransm({reset=false}={}){
   if(table?.state!=='ready')return;
   currentModule='transm';$('settings-workspace').hidden=true;$('workspace').hidden=false;const path=verifiedPath,taskId=table.taskId;
-  frame.setTransmRows(table.rows,table.comparison,{key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,reset,
+  frame.setTransmRows(table.rows,table.comparison,{workspace:path,key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,reset,
     save:(revision,changes)=>saveTransmAdoptions(path,taskId,revision,changes),report:topStatus});
   topStatus('✓ 翻译表 · '+table.rows.length+' 条 · 当前 '+table.rows.filter(r=>!r.stale).length+' · 旧指纹 '+table.rows.filter(r=>r.stale).length,'ok');
   syncNavigation();frame.activate();

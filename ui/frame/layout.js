@@ -54,7 +54,7 @@ function addPanel(dockview,id,component,title,position){
 // AI comparison left; final source and Markdown preview stacked right.
 export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
   const resources={};
-  let comparison=null,session=null,sessionKey=null,visible=null,active=null,all=false,sized=false,lastWidth=0,lastHeight=0,disposed=false,locked=false;
+  let comparison=null,session=null,sessionKey=null,mediaWorkspace='',visible=null,active=null,all=false,sized=false,lastWidth=0,lastHeight=0,disposed=false,locked=false;
   function showLine(line,scroll=false,previewScroll=true){
     active=line?.id??null;resources.source?.select(line,scroll);
     resources.comparison?.show(comparison,line,session,locked);
@@ -69,7 +69,7 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
     const before=local?old?.byLine.get(changedId):null,after=local?visible?.byLine.get(changedId):null;
     if(before&&after)resources.source?.applyChanges(adoptionChanges(before,after));
     else if(!local)resources.source?.setText(visible?.text??'',{numbers:visible?.numbers??[]});
-    resources.preview?.setProjection(visible);
+    resources.preview?.setProjection(visible,mediaWorkspace);
     resources.all.checked=all;resources.all.disabled=!comparison;
     const line=visible?.byLine.get(previous)??visible?.lines.find(l=>l.id>=previous)??visible?.lines.at(-1);
     showLine(previous==null?visible?.lines[0]:line,!local,!local);
@@ -117,6 +117,7 @@ export function createFrameWorkspace(container,{onModuleChange=()=>{}}={}){
       session?.dispose();session=next?createAdoptionSession(next,{rows:rows??[],...options}):null;
       comparison=next;sessionKey=options.key??null;
     }
+    mediaWorkspace=next?options.workspace??'':'';
     if(!next)all=false;
     resources.comparison?.sync(comparison?.aiIDs??[]);
     render(previous);

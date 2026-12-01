@@ -1,5 +1,6 @@
 import {renderMarkdown} from '../markdown-preview.js';
 import {previewLocations} from './preview-locations.js';
+import {mediaFileUrl} from './media-url.js';
 
 // Dockview resource contract: layout and dispose are always present, even
 // before the workspace is bound or while Settings hides the document panes.
@@ -11,7 +12,7 @@ export function mountMarkdownPane(host,onLocate){
  const scroll=document.createElement('div');scroll.className='ocr-preview-md-scroll';
  const body=document.createElement('div');body.className='ocr-markdown';body.id='transm-md-preview';body.setAttribute('aria-label','最终原句 Markdown 预览');
  scroll.append(body);host.append(bar,scroll);
- let source=null,locations=previewLocations(null),active=null,highlight=null,anchors=[],disposed=false;
+ let source=null,mediaWorkspace='',locations=previewLocations(null),active=null,highlight=null,anchors=[],disposed=false;
  const bounds=el=>[Number(el.dataset.sourceStart),Number(el.dataset.sourceEnd)];
  function click(event){
   if(disposed||!(event.target instanceof Element)||event.target.closest('a,button,input,summary'))return;
@@ -39,13 +40,21 @@ export function mountMarkdownPane(host,onLocate){
  }
  body.addEventListener('click',click);
  return Object.freeze({
-  setProjection(next){
+  setProjection(next,workspace=''){
    if(disposed)return;
    locations=previewLocations(next);
    const value=next?.text??'';
-   if(value===source)return;
-   source=value;active=null;highlight=null;
-   body.innerHTML=renderMarkdown(value);
+   if(value===source&&workspace===mediaWorkspace)return;
+   source=value;mediaWorkspace=workspace;active=null;highlight=null;
+   // Resolve only inside a detached, inert template after sanitization,
+   // before the browser can request a relative URL from the Lab's root.
+   const fragment=document.createElement('template');
+   fragment.innerHTML=renderMarkdown(value);
+   for(const image of fragment.content.querySelectorAll('img[src]')){
+    const url=mediaFileUrl(workspace,image.getAttribute('src'));
+    if(url)image.setAttribute('src',url);
+   }
+   body.replaceChildren(fragment.content);
    anchors=[...body.querySelectorAll('[data-source-start][data-source-end]')];
    if(!value)scroll.scrollTop=0;
   },

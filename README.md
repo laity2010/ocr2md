@@ -93,3 +93,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E8R · AI 窗原生协同滚动
 
 从 9047f42c 独立重建，失败候选 8e43ff31 的区段估算不复用。左侧 AI 窗默认同步原生 CM6 scrollTop（以像素为单位，目标窗超出可滚范围则夹紧）；不读取虚拟化行高估算，不宣称不同折行文本逐字或按区段精确对齐。最近 wheel/touchstart/pointerdown/keydown 操作窗取得驱动权，其他窗的滚动事件不回传；切换审阅行归零并释放驱动，采用/取消不重建比较文档，移除窗清理监听。右侧源码/预览、CM6 仲裁及历史、SQL 均不改变。直接测试 linked-scroll 的边界及反馈；独立浏览器夹具使用真实长文本 CM6、原生滚轮及模拟触摸手势后的原生 scroll 事件、驱动接管、稳定性、焦点切换及无写入；物理 iPad 惯性滚动仍需实机验收。
+
+## WP07E9 · MD 预览本地媒体
+
+校译州的 Markdown renderer 保留原始相对链接，预览层在 DOMPurify 清理后、进入实际 DOM 前，以当前 F02 已授权资料目录为上下文，映射合法 media/<24位小写十六进制>.(jpg|jpeg|png|gif|webp) 到审阅州公开只读 GET /labs/lab-ocr-v2/api/mineru-base/media-file?workspace=...&path=...。复用现有 Frame Cookie 与 V2 媒体字节服务，不新增后端、不访问其他州私有表、不下载或改写媒体。其他图片 URL 沿用原 renderer；本航点不新增远端 CDN 缓存查询。缓存相同文本时也核对资料目录，解绑/换目录清空旧预览，不将旧目录图片带入新目录。源码、RAW、SQL、采用与预览筛选/定位不变：「全部」未勾选时仅渲染可见争议行。测试：transm-media-url.test.mjs、lab-transm-media.browser.test.mjs 双浏览器实际图片解码、标准 Markdown 与 HTML 图片、相对路径未改写、过滤/定位/目录隔离、无业务写入；复用 V2 已有 test_v2_media.py 只读媒体端口测试。
