@@ -13,3 +13,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/heads/experiment/lab-sentence","baseline":"c95b7391de1b0b0a0aed64a86e1b88a3f72205f5","event":"RUN_EXIT","utc":"2026-12-01T10:09:15.906931+00:00","phase":"wp07f2c-contract-fixtures","step":"ba9d55cf7cbd40d6b76322a29871aa3e","exit_code":0}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/heads/experiment/lab-sentence","baseline":"c95b7391de1b0b0a0aed64a86e1b88a3f72205f5","event":"RUN_START","utc":"2026-12-01T10:09:38.990542+00:00","phase":"wp07f2c-test-retry","step":"f1a58a7afb964c57b73c0e744128e76c"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"4413dd90c591451db50c1222e9201e4c","branch":"refs/heads/experiment/lab-sentence","baseline":"c95b7391de1b0b0a0aed64a86e1b88a3f72205f5","event":"RUN_EXIT","utc":"2026-12-01T10:11:23.013944+00:00","phase":"wp07f2c-test-retry","step":"f1a58a7afb964c57b73c0e744128e76c","exit_code":1}
