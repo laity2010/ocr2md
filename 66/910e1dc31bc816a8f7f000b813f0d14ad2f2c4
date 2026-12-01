@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"69fd6cb6039447c9a59a1e36b2862bdd","branch":"refs/heads/experiment/lab-transm","baseline":"66910e1dc31bc816a8f7f000b813f0d14ad2f2c4","event":"START","utc":"2026-12-01T08:36:18.909179+00:00","wp":"WP07F2","goal":"恢复type/level公开原句快照及当前指纹派生列，旧指纹未知；不改SQL、指纹、仲裁、共享AG组件或上游","retrospective":false}
