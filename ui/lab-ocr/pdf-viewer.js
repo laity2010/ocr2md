@@ -1084,9 +1084,9 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
       placeholder.textContent='正在预热 PDF 首页…';placeholder.hidden=false;
       emit('开始加载书籍 PDF');
       try{
-        // Main's proven warm-up: one streaming request, PDF.js Viewer and
-        // text layer, usable only after the *first painted page*.
-        const active=getDocument({url,disableRange:true,disableStream:false,stopAtErrors:true});
+        // Keep the existing first-paint lifecycle and PDF.js Viewer.
+        // Stop whole-file prefetch; the authorized V2 endpoint serves ranges.
+        const active=getDocument({url,disableRange:false,disableStream:true,disableAutoFetch:true,rangeChunkSize:262144,stopAtErrors:true});
         task=active;
         const document=await active.promise;
         if(disposed||token!==revision)return false;

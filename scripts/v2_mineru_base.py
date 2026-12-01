@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import re
 import sqlite3
 import stat
 from urllib.parse import parse_qs
@@ -29,7 +30,6 @@ def is_owned_lf(db):
     return db.execute('PRAGMA user_version').fetchone()[0]==OWNED_LF_VERSION
 SCHEMA='ocr2md-v2-mineru-base/v1'
 MAX_SOURCE_FILE=64*1024*1024
-MAX_PDF_FILE=64*1024*1024
 MAX_SOURCE_TOTAL=128*1024*1024
 PAGE_SIZE=120
 LEGACY_LOGICAL_COLS=('logical_id','base_blockid','parent_id','logical_order','markdown_text')
@@ -675,8 +675,8 @@ def rebuild_logical_only(folder:Path,payload,common):
             db.rollback()
             raise
 
-def read_verified_pdf(folder:Path):
-    """Return the one PDF directly under an F02-authorized book folder.
+def open_verified_pdf(folder:Path):
+    """Open the one PDF directly under an F02-authorized book folder.
 
     Not a general-purpose file API: no filename user argument or path escape,
     no root recursion, no touching other books, no symlink/hardlink reads.
@@ -699,14 +699,57 @@ def read_verified_pdf(folder:Path):
         info=os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:
             raise BaseError(422,'PDF 必须是普通非硬链接文件')
-        if not 8<=info.st_size<=MAX_PDF_FILE:
-            raise BaseError(413,'PDF 超过 64 MiB 或不是有效文件')
-        with os.fdopen(os.dup(fd),'rb') as stream:
-            raw=stream.read(MAX_PDF_FILE+1)
-        if len(raw)!=info.st_size or not raw.startswith(b'%PDF-'):
+        if info.st_size<8 or os.read(fd,5)!=b'%PDF-':
             raise BaseError(422,'PDF 原始字节不完整或缺少 PDF 文件头')
-        return raw
+        stream=os.fdopen(os.dup(fd),'rb')
+        stream.seek(0)
+        return stream,info.st_size
     finally:os.close(fd)
+
+
+def serve_verified_pdf(handler,folder):
+    """Main get_pdf transfer loop, adapted to the existing V2 F02 file gate."""
+    pdf,size=open_verified_pdf(folder)
+    with pdf:
+        header=handler.headers.get('Range')
+        start,end=0,size-1
+        if header is not None:
+            match=re.fullmatch(r'bytes=(\d{1,20})-(\d{0,20})',header)
+            suffix=re.fullmatch(r'bytes=-(\d{1,20})',header)
+            if match:
+                start=int(match[1])
+                end=min(size-1,int(match[2]) if match[2] else size-1)
+            elif suffix and int(suffix[1])>0:
+                start=max(0,size-int(suffix[1]))
+            else:
+                start=size
+            if start>=size or end<start:
+                handler.respond(416,'Invalid PDF range',headers=[
+                    ('Accept-Ranges','bytes'),('Content-Range',f'bytes */{size}')])
+                return
+        count=end-start+1
+        pdf.seek(start)
+        handler.send_response(206 if header is not None else 200)
+        handler.send_header('Content-Type','application/pdf')
+        handler.send_header('Cache-Control','no-store, max-age=0')
+        handler.send_header('Accept-Ranges','bytes')
+        handler.send_header('Content-Length',str(count))
+        handler.send_header('X-Content-Type-Options','nosniff')
+        if header is not None:
+            handler.send_header('Content-Range',f'bytes {start}-{end}/{size}')
+        handler.end_headers()
+        if handler.command=='HEAD':return
+        try:
+            remaining=count
+            while remaining>0:
+                chunk=pdf.read(min(65536,remaining))
+                if not chunk:break
+                handler.wfile.write(chunk)
+                remaining-=len(chunk)
+        except OSError:
+            # PDF.js may cancel initial stream when switching to Range.
+            # Never send a second response after headers.
+            handler.close_connection=True
 
 
 def existing_pdf_map(folder:Path):
@@ -983,9 +1026,6 @@ def dispatch(operation,method,folder,payload,query,common):
     if operation=='structure-commit':
         if method!='POST':raise BaseError(405,'结构修改只能 POST')
         return commit_structure(folder,payload,common)
-    if operation=='pdf':
-        if method!='GET':raise BaseError(405,'PDF 原文只能只读 GET')
-        return read_verified_pdf(folder)
     if operation=='pdf-map':
         if method!='GET':raise BaseError(405,'PDF 映射仅可 GET')
         return existing_pdf_map(folder)
@@ -1051,7 +1091,8 @@ def dispatch(operation,method,folder,payload,query,common):
 def handle(handler,operation,parsed,common):
     def respond(code,result):handler.respond(code,json.dumps(result,ensure_ascii=False),'application/json; charset=utf-8')
     try:
-        if handler.command not in ('GET','POST'):raise BaseError(405,'不允许此请求方法')
+        if handler.command not in ('GET','POST') and not (operation=='pdf' and handler.command=='HEAD'):raise BaseError(405,'不允许此请求方法')
+        if operation=='pdf' and handler.command not in ('GET','HEAD'):raise BaseError(405,'PDF 原文仅可 GET/HEAD')
         if handler.command=='POST':
             if handler.headers.get('Origin') not in common.ALLOWED_ORIGINS:raise BaseError(403,'写入来源未经授权')
             if handler.headers.get('Transfer-Encoding'):raise BaseError(400,'不支持 chunked 请求')
@@ -1082,9 +1123,11 @@ def handle(handler,operation,parsed,common):
         path=payload.get('workspace') if handler.command=='POST' else q.get('workspace',[None])[0]
         roots=common.authorized_roots(handler.headers.get('Cookie',''))
         folder=common.checked_workspace(path,roots)
+        if operation=='pdf':
+            serve_verified_pdf(handler,folder)
+            return
         result=dispatch(operation,handler.command,folder,payload,q,common)
-        if operation=='pdf':handler.respond(200,result,'application/pdf')
-        elif operation=='media-file':handler.respond(200,result[0],result[1])
+        if operation=='media-file':handler.respond(200,result[0],result[1])
         else:respond(200,result)
     except BaseError as error:respond(error.status,{'error':str(error)})
     except common.WorkspaceIOError as error:respond(error.code,{'error':str(error)})

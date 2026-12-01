@@ -65,15 +65,16 @@ class PdfProjectionTests(unittest.TestCase):
   self.assertTrue(modified['empty']);self.assertEqual(modified['bbox'],block['bbox'])
  def test_missing_pdf_reported_not_fake_pdf(self):
   with self.assertRaisesRegex(v.BaseError,'没有'):
-   v.read_verified_pdf(self.folder)
+   v.open_verified_pdf(self.folder)
  def test_single_pdf_file_and_reject_symlink_and_multiple(self):
   (self.folder/'original.pdf').write_bytes(b'%PDF-1.4\n%%EOF\n')
-  self.assertTrue(v.read_verified_pdf(self.folder).startswith(b'%PDF-'))
+  pdf,size=v.open_verified_pdf(self.folder)
+  with pdf:self.assertEqual(pdf.read(5),b'%PDF-')
   (self.folder/'extra.pdf').write_bytes(b'%PDF-1.4\n%%EOF\n')
-  with self.assertRaisesRegex(v.BaseError,'多个'):v.read_verified_pdf(self.folder)
+  with self.assertRaisesRegex(v.BaseError,'多个'):v.open_verified_pdf(self.folder)
   (self.folder/'extra.pdf').unlink();(self.folder/'original.pdf').unlink()
   (self.folder/'original.pdf').symlink_to(FIXTURE)
-  with self.assertRaisesRegex(v.BaseError,'符号链接'):v.read_verified_pdf(self.folder)
+  with self.assertRaisesRegex(v.BaseError,'符号链接'):v.open_verified_pdf(self.folder)
  def test_invalid_original_bbox_not_drawn(self):
   with closing(sqlite3.connect(self.folder/v.DB_NAME)) as db:
    row=db.execute('SELECT base_blockid FROM logical_block ORDER BY logical_order LIMIT 1').fetchone()

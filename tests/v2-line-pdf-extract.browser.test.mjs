@@ -4,8 +4,9 @@ import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {chromium,webkit} from 'playwright';
 import {makePDF} from './v2-pdf-fixture.mjs';
-const port=5457,url=`http://127.0.0.1:${port}/labs/lab-ocr-v2/`;
-const server=spawn('node',['node_modules/vite/bin/vite.js','--config','labs/lab-ocr-v2/vite.config.mjs',
+const large=process.env.V2_LARGE_PDF==='1';
+const port=large?5458:5457,url=`http://127.0.0.1:${port}/labs/lab-ocr-v2/`;
+const server=large?spawn('python3',['tests/test_v2_pdf_range.py','serve',String(port)],{stdio:['ignore','pipe','pipe']}):spawn('node',['node_modules/vite/bin/vite.js','--config','labs/lab-ocr-v2/vite.config.mjs',
  '--host','127.0.0.1','--port',String(port),'--strictPort'],{stdio:['ignore','pipe','pipe']});
 let serverLog='';for(const stream of [server.stdout,server.stderr])stream.on('data',x=>serverLog+=x);
 const book='/demo/books/wp17-pdf';const pageSize=[600,800];
@@ -15,7 +16,7 @@ const rows=[
  {logical_id:12,base_blockid:11,parent_id:null,logical_order:2,md_block:'Second row',block_type:'text',p:0,b:1,s:0,raw_path:'$'},
  {logical_id:13,base_blockid:12,parent_id:null,logical_order:3,md_block:'Third row',block_type:'text',p:0,b:2,s:0,raw_path:'$'},
 ];
-const pdfMap={schema:'v2-pdf-projection/v1',pageCount:1,pageSizes:[pageSize],logicalCount:3,mappedCount:3,
+const pdfMap={schema:'v2-pdf-projection/v1',pageCount:large?2:1,pageSizes:large?[pageSize,pageSize]:[pageSize],logicalCount:3,mappedCount:3,
  sourcePath:'minerujson/test.json',unmappedLogicalIds:[],pbs:{11:'p0b0s0',12:'p0b1s0',13:'p0b2s0'},
  covers:rows.map((r,i)=>({logicalId:r.logical_id,baseBlockId:r.base_blockid,parentId:null,
   logicalOrder:r.logical_order,pbs:`p0b${i}s0`,physicalPageIndex:0,physicalBlockIndex:i,
@@ -45,6 +46,7 @@ try{
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    let mdCommits=0,structurePosts=0,pdfGets=0;
    rows[0].md_block='';rows[1].md_block='Second row';rows[2].md_block='Third row';
+   if(large)await page.context().addCookies([{name:'fixture',value:'allowed',url}]);
    await page.addInitScript(directory=>localStorage.setItem('ocr2md.lab-ocr-v2-frame.settings.json.v1',JSON.stringify({settings:{
     'globalUi.font.family':{key:'family',category1:'全局 UI',category2:'字体',comment:'Sarasa',value:'Sarasa',range:{kind:'readonly'}},
     'globalUi.font.size':{key:'size',category1:'全局 UI',category2:'字体',comment:'字号',value:16,range:{min:8,max:32,step:1}},
@@ -66,7 +68,7 @@ try{
     }
     if(op==='markdown')return respond(snapshot());
     if(op==='pdf-map')return respond(pdfMap);
-    if(op==='pdf'){pdfGets++;return route.fulfill({status:200,contentType:'application/pdf',body:pdf});}
+    if(op==='pdf'){pdfGets++;if(large)return route.continue();return route.fulfill({status:200,contentType:'application/pdf',body:pdf});}
     if(op==='md-commit'){
      const body=req.postDataJSON();mdCommits++;
      assert.equal(body.confirm,'commit-v2-md');assert.equal(body.workspace,book);
@@ -100,6 +102,20 @@ try{
     errors:window.__v2PdfStatuses,
    }))),errors,serverLog.slice(-950));throw e;}
    const source=page.locator('#workspace #editor'),pdfHost=page.locator('#workspace .ocr-preview-pdf-host');
+   if(large){
+     const pageInput=page.locator('.lab-ocr-pdf-page');
+     await pageInput.fill('2');await pageInput.dispatchEvent('change');
+     await page.waitForFunction(()=>document.querySelector('.page[data-page-number="2"] canvas'),null,{timeout:20000});
+     await pageInput.fill('1');await pageInput.dispatchEvent('change');
+     await page.waitForFunction(()=>document.querySelector('.lab-ocr-pdf-page')?.value==='1');
+     const stats=await (await fetch(new URL('/fixture-stats',url))).json();
+     const ranges=stats.filter(x=>x.status===206);
+     assert(ranges.length>=2,JSON.stringify(stats));
+     const bytes=stats.reduce((sum,r)=>sum+r.bytes,0);
+     assert(bytes<8*1024*1024,'downloaded too much before rendering: '+bytes);
+     console.log('WP08A_LARGE_PDF_RANGE_PASS',name,JSON.stringify({ranges:ranges.length,bytes,fileBytes:80*1024*1024}));
+   }
+
    assert.deepEqual(await source.evaluate(el=>el.v2SourcePort.getBlocks().map(x=>x.markdownText)),['','Second row','Third row']);
    // The first stock lineNumbers extension is REPLACED, not stacked. V1 only
    // current focus line shows a true button with a popup.
@@ -151,7 +167,7 @@ try{
    await page.locator('#workspace #redo').click();
    await page.waitForFunction(()=>document.querySelector('#workspace #editor')?.v2SourcePort?.getBlocks()[0]?.markdownText==='Synthetic PDF page 1',null,{timeout:12000});
    await page.waitForFunction(()=>document.querySelector('#workspace #editor')?.v2SourcePort?.getState().dirty===false,null,{timeout:15000});
-   assert.equal(mdCommits,5);assert.equal(structurePosts,0);assert.equal(pdfGets,1);
+   assert.equal(mdCommits,5);assert.equal(structurePosts,0);assert(large?pdfGets>=2:pdfGets===1);
    // WP20: line 12 (Second row) has NO PDF native text. Its two extra
    // actions must remain disabled even though OCR/Markdown has text.
    await source.evaluate(el=>el.v2SourcePort.locateLogicalId(12));
@@ -216,7 +232,7 @@ try{
      ?.v2SourcePort?.getBlocks()[0]?.markdownText==='Synthetic PDF page 1',null,{timeout:12000});
    await page.waitForFunction(()=>document.querySelector('#workspace #editor')
      ?.v2SourcePort?.getState().dirty===false,null,{timeout:15000});
-   assert.equal(mdCommits,9);assert.equal(structurePosts,0);assert.equal(pdfGets,1);
+   assert.equal(mdCommits,9);assert.equal(structurePosts,0);assert(large?pdfGets>=2:pdfGets===1);
    assert.deepEqual(await source.evaluate(el=>el.v2SourcePort.getBlocks().map(r=>r.logicalId)),[11,12,13]);
    await source.evaluate(el=>el.v2SourcePort.locateLogicalId(11));
    await source.locator('.ocr-cm-line-number-button').click();
