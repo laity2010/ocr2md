@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createReadingDocument} from '../ui/translation/document.js';
 import {sampleSnapshot} from './translation-original-fixture.mjs';
 import {preparedFixture} from './translation-preparation-fixture.mjs';
-import {sha256,canonicalRows} from '../ui/translation/original-sentences.js';
+import {sha256,canonicalRows,canonicalAttributes} from '../ui/translation/original-sentences.js';
 test('lossless physical MDLine and sentence index, including trailing blank lines and UTF16',async()=>{
  const original=await sampleSnapshot(' 😀',true),preparation=preparedFixture(original);
  const model=createReadingDocument(preparation);
@@ -26,9 +26,12 @@ test('lossless physical MDLine and sentence index, including trailing blank line
 test('last line without LF has a real half-open interval; no extra line or newline',async()=>{
  const original=await sampleSnapshot();
  const last=original.rows.at(-1);last.raw=last.raw.slice(0,-1);
+ last.source_line_hash=await sha256(last.raw);
+ original.mdLines.at(-1).to--;
  original.source_document_hash=await sha256(original.rows.map(r=>r.raw).join(''));
  original.rows.forEach(r=>r.source_document_hash=original.source_document_hash);
  original.sentence_sha256=await sha256(canonicalRows(original.rows));
+ original.mdlineSha256=await sha256(canonicalAttributes({sha256:original.source_document_hash,mdLines:original.mdLines}));
  const model=createReadingDocument(preparedFixture(original));
  assert.equal(model.text.endsWith('\n'),false);
  assert.equal(model.lineOffset(last.source_line+1),model.text.length);

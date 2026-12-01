@@ -58,7 +58,7 @@ def identity(path):
 def sql_rows(rows):
     return [tuple(canonical(r[k]) if k=='protected' else int(r[k]) if k=='translatable' else r[k] for k in FIELDS) for r in rows]
 
-def initialize(folder,expected_source,expected_sentences,reader):
+def initialize(folder,expected_source,expected_sentences,reader,*,expected_mdline_hash=None):
     """Create exactly one owned table, or return the identical existing table.
     Only exact same-source legacy rows may gain text; no replacement. Reads upstream via API.
     """
@@ -68,6 +68,8 @@ def initialize(folder,expected_source,expected_sentences,reader):
         s=reader()
         if s.get('source_document_hash')!=expected_source or s.get('sentence_sha256')!=expected_sentences:
             raise TranslationError(409,'已保存原句已变化，请重新初始化原句表')
+        if expected_mdline_hash is not None and s.get('mdlineSha256')!=expected_mdline_hash:
+            raise TranslationError(409,'MDLine 属性版本已变化，请重新读取')
         if identity(path)!=original_identity:raise TranslationError(409,'SQLite 文件已切换')
         return s
     snapshot=read();rows=build_rows(snapshot);expected=sql_rows(rows)
@@ -125,7 +127,7 @@ def initialize(folder,expected_source,expected_sentences,reader):
             db.commit()
         except BaseException:
             db.rollback();raise
-    return {'schema':'ocr2md-translation-preparation/v2','state':state,'source_document_hash':expected_source,'sentence_sha256':expected_sentences,'rows':rows}
+    return {'schema':'ocr2md-translation-preparation/v2','state':state,'source_document_hash':expected_source,'sentence_sha256':expected_sentences,'rows':rows,'mdLines':snapshot['mdLines'],'mdlineSha256':snapshot['mdlineSha256']}
 
 
 def read_saved(folder,reader):
@@ -186,7 +188,8 @@ def read_saved(folder,reader):
             rows.append(r)
         if state=='legacy':
             return {'schema':'ocr2md-translation-preparation/v2','state':'legacy'}
-        return {'schema':'ocr2md-translation-preparation/v2','state':'ready','source_document_hash':snapshot['source_document_hash'],'sentence_sha256':snapshot['sentence_sha256'],'rows':rows}
+        require(reader()==snapshot and identity(path)==original_identity,'读取期间上游属性或来源变化')
+        return {'schema':'ocr2md-translation-preparation/v2','state':'ready','source_document_hash':snapshot['source_document_hash'],'sentence_sha256':snapshot['sentence_sha256'],'rows':rows,'mdLines':snapshot['mdLines'],'mdlineSha256':snapshot['mdlineSha256']}
 
 
 # The browser owns the preview; independently reproduce its current deterministic
@@ -272,11 +275,11 @@ def handle(handler,operation,parsed,common):
         raw=handler.rfile.read(size)
         if len(raw)!=size:raise TranslationError(400,'请求体不完整')
         p=json.loads(raw)
-        if not isinstance(p,dict) or set(p)!={'workspace','source_document_hash','sentence_sha256'} or any(not isinstance(p[k],str) or not DIGEST.fullmatch(p[k]) for k in ('source_document_hash','sentence_sha256')):
+        if not isinstance(p,dict) or set(p)!={'workspace','source_document_hash','sentence_sha256','mdlineSha256'} or any(not isinstance(p[k],str) or not DIGEST.fullmatch(p[k]) for k in ('source_document_hash','sentence_sha256','mdlineSha256')):
             raise TranslationError(422,'译句初始化请求字段错误')
         cookie=handler.headers.get('Cookie','')
         folder=common.checked_workspace(p['workspace'],common.authorized_roots(cookie))
-        respond(200,initialize(folder,p['source_document_hash'],p['sentence_sha256'],lambda:public_snapshot(folder,cookie)))
+        respond(200,initialize(folder,p['source_document_hash'],p['sentence_sha256'],lambda:public_snapshot(folder,cookie),expected_mdline_hash=p['mdlineSha256']))
     except TranslationError as e:respond(e.code,{'error':str(e)})
     except (ValueError,TypeError,KeyError,UnicodeError):respond(409,{'error':'原句或保护结构校验失败，未确认写入'})
     except (sqlite3.DatabaseError,http.client.HTTPException,OSError):respond(503,{'error':'译句表操作未确认成功，请重试'})

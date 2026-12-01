@@ -18,7 +18,7 @@ test('client only POSTs source identity; failure remains failure',async()=>{
   const original=await sampleSnapshot('',true),result=preparedFixture(original);
   const value=await initializePreparation('/book',original,{fetcher:async(url,opt)=>{
     assert.equal(url,'/labs/lab-translation/api/translation/initialize');assert.equal(opt.method,'POST');assert.equal(opt.credentials,'same-origin');
-    assert.deepEqual(JSON.parse(opt.body),{workspace:'/book',source_document_hash:original.source_document_hash,sentence_sha256:original.sentence_sha256});
+    assert.deepEqual(JSON.parse(opt.body),{workspace:'/book',source_document_hash:original.source_document_hash,sentence_sha256:original.sentence_sha256,mdlineSha256:original.mdlineSha256});
     return {ok:true,json:async()=>result};
   }});
   assert.deepEqual(value,result);

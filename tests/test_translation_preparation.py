@@ -18,7 +18,18 @@ from lab_backend.sentence_store import SentenceStore,build_sentence_rows
 
 def snapshot(md,types=None,plans=None):
     rows=build_sentence_rows(md,plans or whole_plans(md),types)
-    return dict(schema='ocr2md-sentence-snapshot/v1',source_document_hash=sha(md),sentence_sha256=sha(canonical(rows)),rows=rows)
+    from lab_backend.sentence_store import _mdlines,_level
+    from lab_backend.sentence_initialize import classify_markdown
+    import re
+    kinds=types if types is not None else classify_markdown(md)
+    attrs=[];offset=0
+    for number,(text,eol) in enumerate(_mdlines(md),1):
+        heading=re.match(r'^(#{1,6})(?=\s|$)',text)
+        line_type='title' if heading else 'blank' if not text.strip() else 'text'
+        attrs.append(dict(source_line=number,logical_id=number,base_blockid=number,line_offset=0,p=0,b=number-1,s=0,pbs=f'p0b{number-1}s0',**{'from':offset,'to':offset+u16(text+eol),'textTo':offset+u16(text)},type=kinds[number-1],level=_level(text),line_type=line_type,title_level=len(heading[1]) if heading else None))
+        offset+=u16(text+eol)
+    digest=sha(md)
+    return dict(schema='ocr2md-sentence-snapshot/v1',source_document_hash=digest,sentence_sha256=sha(canonical(rows)),rows=rows,mdLines=attrs,mdlineSha256=sha(canonical({'sha256':digest,'mdLines':attrs})))
 
 def projection(row):
     raw=row['raw'].encode('utf-16-le');cursor=0;remaining=[]
@@ -96,6 +107,10 @@ class PreparationTests(unittest.TestCase):
                 self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall(),[('sentence',)])
     def test_malformed_snapshot_and_stale_existing(self):
         s=snapshot('A.\n')
+        for key,val in [('type',''),('level',None),('pbs','bad')]:
+            damaged=copy.deepcopy(s);damaged['mdLines'][0][key]=val
+            damaged['mdlineSha256']=sha(canonical({'sha256':damaged['source_document_hash'],'mdLines':damaged['mdLines']}))
+            with self.assertRaises(ValueError):build_rows(damaged)
         bad=copy.deepcopy(s);bad['rows'][0]['raw']='changed'
         with self.assertRaises(ValueError):build_rows(bad)
         with tempfile.TemporaryDirectory() as tmp:
@@ -280,7 +295,7 @@ class PreparationTests(unittest.TestCase):
         self.assertEqual(call(payload={'workspace':'/fixture','sha256':'a'*64,'path':'../../x'}),(422,0))
     def test_http_contract(self):
         s=snapshot('Hello.\n')
-        p={'workspace':'/fixture','source_document_hash':s['source_document_hash'],'sentence_sha256':s['sentence_sha256']}
+        p={'workspace':'/fixture','source_document_hash':s['source_document_hash'],'sentence_sha256':s['sentence_sha256'],'mdlineSha256':s['mdlineSha256']}
         def call(method='POST',origin='https://ok',cookie='valid',payload=p):
             body=json.dumps(payload).encode();out=[]
             h=types.SimpleNamespace(command=method,headers={'Origin':origin,'Cookie':cookie,'Content-Length':str(len(body))},rfile=io.BytesIO(body),respond=lambda code,body,*_:out.append((code,json.loads(body))))

@@ -142,3 +142,6 @@ WP06A 仅数据底座，不新增导航或 AG；WP06B/C/D 分别为导入弹窗�
 ## WP07D2 · 校译权退役
 
 本州恢复 WP06 前已验收的待译业务接线（652b64f5），保留 WP07A/A2 的品牌、设置及发布机制。原 WP06 的 transm 模块与专属测试迁入校译州；相关历史段落仅为历史记录。旧 /labs/lab-translation/api/transm/* 一律 410，不读取或写入用户数据；GET transm/ownership 返回不含资料的退役回执 {owner:lab-transm,state:retired}，新校译州写入前必须核验。GET translation/load 及原准备、JSON、Prompt、交接能力不变。既有 SQLite 的 transm 表和答卷原样保留。禁止本州修改 transm。测试：test_transm_retired.py、原准备测试及跨版本 AG 筛选/Drive/JSON 交接浏览器回归。
+
+## WP07F2D · MDLine 权威属性透传
+只读验证 Sentence 公共快照的完整 mdLines/mdlineSha256、原文物理行坐标、源行摘要及同一 MDLine 的 type/level；初始化请求绑定属性版本，普通加载核验同一原句快照并原样转交完整属性（含折入 RAW 的空行）。浏览端也核对清单及身份。不新增物理列，不重新分类，不改变保护策略、待译任务 JSON 字节/任务 ID 或已存翻译结果。属性缺失/错配拒绝，不自动写表。

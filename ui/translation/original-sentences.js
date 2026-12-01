@@ -10,6 +10,29 @@ export async function sha256(text){
 export function canonicalRows(rows){
   return JSON.stringify(rows.map(r=>Object.fromEntries(fields.map(k=>[k,r[k]]))));
 }
+export const canonicalAttributes=value=>value===null||typeof value!=='object'?JSON.stringify(value):Array.isArray(value)?'['+value.map(canonicalAttributes).join(',')+']':'{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonicalAttributes(value[k])).join(',')+'}';
+export async function validateMdlineAttributes(snapshot){
+  const attrs=snapshot.mdLines,markdown=snapshot.rows.map(r=>r.raw).join('');
+  check(Array.isArray(attrs)&&validDigest(snapshot.mdlineSha256)&&await sha256(canonicalAttributes({sha256:snapshot.source_document_hash,mdLines:attrs}))===snapshot.mdlineSha256,'MDLine 属性清单缺失或摘要不符');
+  const parts=markdown.split('\n'),lines=parts.slice(0,-1).map(t=>t+'\n');if(parts.at(-1))lines.push(parts.at(-1));
+  check(lines.length===attrs.length,'MDLine 属性覆盖不完整');
+  let offset=0;
+  for(const [i,m] of attrs.entries()){
+    const raw=lines[i],text=raw.endsWith('\n')?raw.slice(0,-1):raw;
+    check(m&&['logical_id','base_blockid','line_offset','p','b','s'].every(k=>Number.isSafeInteger(m[k])&&m[k]>=0)&&m.logical_id>0&&m.base_blockid>0&&
+      m.source_line===i+1&&m.from===offset&&m.to===offset+raw.length&&m.textTo===offset+text.length&&m.pbs==='p'+m.p+'b'+m.b+'s'+m.s&&
+      typeof m.type==='string'&&m.type.trim()&&typeof m.level==='string'&&/^>*$/.test(m.level)&&['title','text','blank'].includes(m.line_type)&&
+      (m.line_type==='title'?Number.isInteger(m.title_level)&&m.title_level>=1&&m.title_level<=6:m.title_level===null),'MDLine 属性或坐标无效');
+    offset+=raw.length;
+  }
+  const hashes=new Map();
+  for(const r of snapshot.rows){
+    const m=attrs[r.source_line-1];check(m&&r.type===m.type&&r.level===m.level,'原句与所属 MDLine 属性不一致');
+    if(!hashes.has(r.source_line))hashes.set(r.source_line,await sha256(lines[r.source_line-1]));
+    check(r.source_line_hash===hashes.get(r.source_line),'MDLine 行身份不一致');
+  }
+  return Object.freeze(attrs.map(m=>Object.freeze({...m})));
+}
 export async function validateOriginalSnapshot(snapshot){
   check(snapshot?.schema==='ocr2md-sentence-snapshot/v1'&&validDigest(snapshot.source_document_hash)&&validDigest(snapshot.sentence_sha256)&&Array.isArray(snapshot.rows),'原句快照契约无效');
   let last=null;
@@ -25,7 +48,8 @@ export async function validateOriginalSnapshot(snapshot){
   }
   check(await sha256(canonicalRows(snapshot.rows))===snapshot.sentence_sha256,'原句记录摘要不一致');
   check(await sha256(snapshot.rows.map(row=>row.raw).join(''))===snapshot.source_document_hash,'原句原文摘要不一致');
-  return Object.freeze({schema:snapshot.schema,source_document_hash:snapshot.source_document_hash,sentence_sha256:snapshot.sentence_sha256,rows:Object.freeze(snapshot.rows.map(r=>Object.freeze({...r})))});
+  const mdLines=await validateMdlineAttributes(snapshot);
+  return Object.freeze({schema:snapshot.schema,source_document_hash:snapshot.source_document_hash,sentence_sha256:snapshot.sentence_sha256,mdlineSha256:snapshot.mdlineSha256,mdLines,rows:Object.freeze(snapshot.rows.map(r=>Object.freeze({...r})))});
 }
 export async function readOriginalSnapshot(workspace,{fetcher=fetch,signal}={}){
   check(typeof workspace==='string'&&workspace.startsWith('/'),'请先绑定资料目录');

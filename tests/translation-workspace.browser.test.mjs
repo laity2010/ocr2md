@@ -72,7 +72,7 @@ try{
     assert.equal(r.request().method(),'POST');
     const input=r.request().postDataJSON();
     const source=version===3?longSnapshot:version===2?withFormula:version?fresh:old;
-    assert.deepEqual(input,{workspace:reads.at(-1),source_document_hash:source.source_document_hash,sentence_sha256:source.sentence_sha256});
+    assert.deepEqual(input,{workspace:reads.at(-1),source_document_hash:source.source_document_hash,sentence_sha256:source.sentence_sha256,mdlineSha256:source.mdlineSha256});
     prepCalls.push(input);
     if(preparationFailed)return r.fulfill({status:409,json:{error:'已有译句表不一致，拒绝覆盖'}});
     const result=version===3?longPrepared:version===2?prepared:version?freshPrepared:oldPrepared;

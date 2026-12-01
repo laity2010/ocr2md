@@ -16,6 +16,34 @@ def u16(text):
 def require(ok,message):
     if not ok: raise ValueError(message)
 
+def validate_mdline_attributes(s, markdown):
+    # The full physical MDLine manifest includes folded blank lines. Verify
+    # identity and revision; do not classify text or invent attributes.
+    attrs=s.get('mdLines')
+    require(isinstance(attrs,list) and isinstance(s.get('mdlineSha256'),str)
+            and sha(canonical({'sha256':s['source_document_hash'],'mdLines':attrs}))==s['mdlineSha256'],'MDLine 属性清单缺失或摘要不符')
+    lines=markdown.splitlines(keepends=True) if '\r' not in markdown else []
+    # Only real LF defines MDLine (not Unicode line separators).
+    parts=markdown.split('\n')
+    lines=[t+'\n' for t in parts[:-1]]+([parts[-1]] if parts[-1] else [])
+    require(len(attrs)==len(lines),'MDLine 属性覆盖不完整')
+    cursor=0
+    for number,(raw,m) in enumerate(zip(lines,attrs),1):
+        text=raw[:-1] if raw.endswith('\n') else raw
+        end=cursor+u16(raw)
+        require(isinstance(m,dict) and all(type(m.get(k)) is int and m[k]>=0 for k in ('logical_id','base_blockid','line_offset','p','b','s')) and m['logical_id']>0 and m['base_blockid']>0
+                and m.get('source_line')==number and m.get('from')==cursor and m.get('to')==end and m.get('textTo')==cursor+u16(text)
+                and m.get('pbs')==f"p{m['p']}b{m['b']}s{m['s']}"
+                and isinstance(m.get('type'),str) and m['type'].strip() and isinstance(m.get('level'),str) and re.fullmatch(r'>*',m['level'])
+                and m.get('line_type') in ('title','text','blank') and 'title_level' in m
+                and (type(m['title_level']) is int and 1<=m['title_level']<=6 if m['line_type']=='title' else m['title_level'] is None),'MDLine 属性或物理坐标无效')
+        cursor=end
+    for r in s['rows']:
+        n=r['source_line']
+        require(1<=n<=len(attrs) and all(r[k]==attrs[n-1][k] for k in ('type','level'))
+                and r['source_line_hash']==sha(lines[n-1]),'原句与所属 MDLine 属性或身份不一致')
+    return attrs
+
 def validate_snapshot(s):
     require(isinstance(s,dict) and s.get('schema')=='ocr2md-sentence-snapshot/v1','原句快照契约错误')
     rows=s.get('rows')
@@ -36,7 +64,9 @@ def validate_snapshot(s):
         head=body[:length*2].decode('utf-16-le');tail=body[length*2:].decode('utf-16-le')
         require('\n' not in head and (not tail or tail.startswith('\n')),'RAW 换行错误')
         previous=r
-    require(sha(''.join(r['raw'] for r in rows))==s['source_document_hash'],'原文摘要错误')
+    markdown=''.join(r['raw'] for r in rows)
+    require(sha(markdown)==s['source_document_hash'],'原文摘要错误')
+    validate_mdline_attributes(s,markdown)
     return rows
 
 def scan(text):
