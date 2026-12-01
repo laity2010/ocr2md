@@ -9,3 +9,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"RUN_START","utc":"2026-12-01T09:35:44.588437+00:00","phase":"wp07f2a-scope-verified","step":"7cd431736c2a41ff9deb339107cc4184"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"RUN_EXIT","utc":"2026-12-01T09:35:55.485680+00:00","phase":"wp07f2a-scope-verified","step":"7cd431736c2a41ff9deb339107cc4184","exit_code":0}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"END","utc":"2026-12-01T09:36:47.724574+00:00","result":"PASS","commit":"6be0dea32ea0cc438dbab562838226fbeb048cb0","evidence":"纯立法 COMM.md 第6节、旧条款未变、根/Main同inode；布局17/17、联邦Git8/8、范围及实际12州继承/11Lab发布哈希PASS；额外构建登记测试180秒执行超时未计PASS，独立复跑范围与布局exit 0；发布NONE，无运行代码或用户数据修改；各州合规审计待WP07F2B-E。","release":"NONE","remote_ref":"refs/heads/main"}
