@@ -1,3 +1,4 @@
+import {authorityReply} from './transm-mdline-fixture.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -37,7 +38,7 @@ try{
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
        if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
-       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)};
+       const v=saved.get(path),reply=authorityReply({schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)});
        if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
        return r.fulfill({json:reply});
      }

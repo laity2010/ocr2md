@@ -1,3 +1,4 @@
+import {authorityReply} from './transm-mdline-fixture.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -27,7 +28,7 @@ try{
    const md='>![](<'+imgPath+'>)\n\n';
    const html='<img src="'+secondPath+'" alt="html-image">\n\n';
    const raw='Heding! abc?\n';
-   const sources=[{source_line:1,sentence_index:0,raw:md,translatable:false,protected:[]},{source_line:2,sentence_index:0,raw,translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:html,translatable:false,protected:[]}];
+   const sources=[{source_line:1,sentence_index:0,raw:md,translatable:false,protected:[]},{source_line:3,sentence_index:0,raw,translatable:true,protected:[]},{source_line:4,sentence_index:0,raw:html,translatable:false,protected:[]}];
    const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/9sAAAAASUVORK5CYII=','base64');
    await page.route('**/labs/lab-frame/api/workspace-io/session',r=>r.fulfill({json:{authorized:true}}));
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:[root]}}));
@@ -41,8 +42,8 @@ try{
     if(r.request().method()!=='GET'){writes.push(r.request().method());return r.fulfill({status:403,json:{error:'unexpected write'}});}
     assert(paths.includes(path));
     const task=createHash('sha256').update(path).digest('hex');
-    const rows=['gpt','muse'].map((ai,i)=>({source_line:2,sentence_index:0,AI_ID:ai,corrected:i?'Heading abc?\n':'Heading abc.\n',translated:'标题',target_language:'zh-CN',task_id:task,fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)}));
-    return r.fulfill({json:{schema:'ocr2md-transm/v1',state:'ready',task_id:task,source_rows:sources,rows,stale_rows:[],adoption_revision:'a'.repeat(64)}});
+    const rows=['gpt','muse'].map((ai,i)=>({source_line:3,sentence_index:0,AI_ID:ai,corrected:i?'Heading abc?\n':'Heading abc.\n',translated:'标题',target_language:'zh-CN',task_id:task,fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)}));
+    return r.fulfill({json:authorityReply({schema:'ocr2md-transm/v1',state:'ready',task_id:task,source_rows:sources,rows,stale_rows:[],adoption_revision:'a'.repeat(64)})});
    });
    await page.route('**/labs/lab-ocr-v2/api/mineru-base/media-file?*',r=>{
     assert.equal(r.request().method(),'GET');

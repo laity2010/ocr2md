@@ -59,7 +59,7 @@ function enterSql(){
     sqlHost.ocrTableBrowserPort=sqlBrowser.port;
   }
   sqlBrowser.port.setRows(table.rows);
-  topStatus('✓ 浏览 SQL · '+transmTable.name+' · '+table.rows.length+' 条 · 只读','ok');
+  topStatus('✓ 浏览 SQL · '+transmTable.name+' · '+table.rows.length+' 条 · 只读 · 旧指纹 '+table.staleRows.length+' 条隔离','ok');
   syncNavigation();
 }
 function syncNavigation(){
@@ -82,7 +82,7 @@ function enterTransm({reset=false}={}){
   currentModule='transm';hideSql();$('settings-workspace').hidden=true;$('workspace').hidden=false;const path=verifiedPath,taskId=table.taskId;
   frame.setTransmRows(table.rows,table.comparison,{workspace:path,key:JSON.stringify([path,taskId]),revision:table.adoptionRevision,reset,
     save:(revision,changes)=>saveTransmAdoptions(path,taskId,revision,changes),report:topStatus});
-  topStatus('✓ 翻译表 · '+table.rows.length+' 条 · 当前 '+table.rows.filter(r=>!r.stale).length+' · 旧指纹 '+table.rows.filter(r=>r.stale).length,'ok');
+  topStatus('✓ 翻译表 · '+(table.rows.length+table.staleRows.length)+' 条 · 当前 '+table.rows.length+' · 旧指纹 '+table.staleRows.length,'ok');
   syncNavigation();frame.activate();
 }
 async function refreshTransm(path,taskId=null,{open=false,announce=true,reset=false}={}){

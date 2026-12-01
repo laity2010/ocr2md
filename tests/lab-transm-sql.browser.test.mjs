@@ -1,3 +1,4 @@
+import {authorityReply} from './transm-mdline-fixture.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -37,7 +38,7 @@ try{
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
        if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
-       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)};
+       const v=saved.get(path),reply=authorityReply({schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)});
        if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
        return r.fulfill({json:reply});
      }
@@ -104,16 +105,16 @@ try{
    await chooseNav(settings,'transm');await waitStatus('✓ 翻译表 · 4 条');
    const doc=()=>workspace.locator('#editor .cm-content').evaluate(el=>el.cmTile.root.view.state.doc.toString());
    const oldDoc=await doc(),before=requests.length,loadCount=loads.length;
-   await chooseNav(workspace,'sql');await waitStatus('✓ 浏览 SQL · transm · 4 条');
+   await chooseNav(workspace,'sql');await waitStatus('✓ 浏览 SQL · transm · 3 条');
    await sql.waitFor({state:'visible'});
    assert.equal(await workspace.isVisible(),false);assert.equal(await nav(sql).inputValue(),'sql');
    assert.equal(requests.length,before);assert.equal(loads.length,loadCount+1);
-   await page.waitForFunction(()=>document.querySelectorAll('#sql-workspace .ag-row[role="row"]').length===4);
+   await page.waitForFunction(()=>document.querySelectorAll('#sql-workspace .ag-row[role="row"]').length===3);
    const state=await portState();
-   assert.deepEqual(state.columns,['source_line','sentence_index','type','level','AI_ID','adopted_corrected','adopted_translated','corrected','translated','target_language','fingerprint','task_id','result_sha256','stale']);
-   assert.equal(state.rows.filter(x=>x.stale).length,1);
+   assert.deepEqual(state.columns,['source_line','sentence_index','type','level','pbs','line_type','title_level','AI_ID','adopted_corrected','adopted_translated','corrected','translated','target_language','fingerprint','task_id','result_sha256','stale']);
+   assert.equal(state.rows.filter(x=>x.stale).length,0);
    assert(state.rows.filter(x=>!x.stale).every(x=>x.type==='table_caption'&&x.level==='>'));
-   assert(state.rows.filter(x=>x.stale).every(x=>x.type===null&&x.level===null));
+   assert(state.rows.every(x=>x.pbs==='p0b2s0'&&x.line_type==='text'&&x.title_level===null));
    const typeHeader=sql.locator('.ag-header-cell[col-id="type"]');
    const typeFilter=typeHeader.locator('.ag-header-cell-filter-button');
    if(name==='iPad-WebKit')await typeFilter.tap();else await typeFilter.click();
@@ -125,11 +126,11 @@ try{
    assert((await portState()).rows.every(x=>!x.stale));
    await typePopup.locator('[data-filter-value="all"] input').check();
    await page.keyboard.press('Escape');
-   await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===4);
-   assert.deepEqual(state.rows.map(x=>x.AI_ID).sort(),['gemini','gpt','gpt','muse']);
+   await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===3);
+   assert.deepEqual(state.rows.map(x=>x.AI_ID).sort(),['gemini','gpt','muse']);
    const keys=await rowLocator().evaluateAll(nodes=>nodes.map(n=>JSON.parse(n.getAttribute('row-id').replaceAll('&quot;','"'))));
-   assert.equal(new Set(keys.map(k=>JSON.stringify(k))).size,4);
-   assert.equal(keys.filter(k=>k[2]==='f'.repeat(64)).length,1);
+   assert.equal(new Set(keys.map(k=>JSON.stringify(k))).size,3);
+   assert.equal(keys.filter(k=>k[2]==='f'.repeat(64)).length,0);
    const ai=sql.locator('.ag-header-cell[col-id="AI_ID"]');
    const filter=ai.locator('.ag-header-cell-filter-button');
    if(name==='iPad-WebKit')await filter.tap();else await filter.click();
@@ -137,19 +138,19 @@ try{
    await popup.waitFor();
    const check=v=>popup.locator('[data-filter-value="'+v+'"] input');
    await check('all').uncheck();await check('gpt').check();
-   await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===2);
-   assert.deepEqual((await portState()).rows.map(r=>r.AI_ID),['gpt','gpt']);
+   await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===1);
+   assert.deepEqual((await portState()).rows.map(r=>r.AI_ID),['gpt']);
    // AG's native row animations retain outgoing DOM nodes briefly; assert
    // the settled DOM independently from the immediate public row model.
-   await page.waitForFunction(()=>{const cells=[...document.querySelectorAll('#sql-workspace .ag-row[role="row"] [col-id="AI_ID"]')];return cells.length===2&&cells.every(x=>x.textContent==='gpt');});
-   assert.deepEqual(await rowLocator().locator('[col-id="AI_ID"]').allTextContents(),['gpt','gpt']);
-   await check('muse').check();await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===3);
+   await page.waitForFunction(()=>{const cells=[...document.querySelectorAll('#sql-workspace .ag-row[role="row"] [col-id="AI_ID"]')];return cells.length===1&&cells.every(x=>x.textContent==='gpt');});
+   assert.deepEqual(await rowLocator().locator('[col-id="AI_ID"]').allTextContents(),['gpt']);
+   await check('muse').check();await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===2);
    assert.deepEqual((await portState()).filters,{AI_ID:{values:['gpt','muse']}});
-   await check('all').check();await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===4);
+   await check('all').check();await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows().length===3);
    await page.keyboard.press('Escape');
    await ai.locator('.ag-header-cell-text').click();
    await page.waitForFunction(()=>document.querySelector('#sql-workspace .ocr-outline-grid').ocrTableBrowserPort.getDisplayedRows()[0]?.AI_ID==='gemini');
-   assert.deepEqual((await portState()).rows.map(r=>r.AI_ID),['gemini','gpt','gpt','muse']);
+   assert.deepEqual((await portState()).rows.map(r=>r.AI_ID),['gemini','gpt','muse']);
    await page.locator('#global-save').click();await waitStatus('SQL 浏览为只读');
    assert.equal(requests.length,before);
    await chooseNav(sql,'transm');await waitStatus('✓ 翻译表 · 4 条');
@@ -164,7 +165,7 @@ try{
    assert.equal(await workspace.isVisible(),true);assert.equal(await nav(workspace).inputValue(),'transm');
    assert.equal(loads.length,loadsBefore);assert.equal(requests.length,reqBefore);
    failAdopt=false;await page.locator('#global-save').click();await waitStatus('校正采用已保存');
-   await chooseNav(workspace,'sql');await waitStatus('✓ 浏览 SQL · transm · 4 条');
+   await chooseNav(workspace,'sql');await waitStatus('✓ 浏览 SQL · transm · 3 条');
    assert.equal((await portState()).rows.filter(r=>r.adopted_corrected===1&&r.AI_ID==='gpt').length,1);
    // Existing SQL group continues to be the single explicit import entrance.
    const importsBefore=requests.filter(r=>r.operation==='import').length;
@@ -176,8 +177,8 @@ try{
    assert.equal(await sql.locator('.ag-root-wrapper').count(),0);
    saved.set('/demo/books/b',existing('/demo/books/b'));
    await bind('/demo/books/b','已有翻译表');await chooseNav(settings,'sql');
-   await waitStatus('✓ 浏览 SQL · transm · 3 条');
-   assert.deepEqual((await portState()).rows.map(r=>r.AI_ID).sort(),['gpt','gpt','muse']);
+   await waitStatus('✓ 浏览 SQL · transm · 2 条');
+   assert.deepEqual((await portState()).rows.map(r=>r.AI_ID).sort(),['gpt','muse']);
    assert((await portState()).rows.every(r=>r.task_id===task('/demo/books/b')));
    await chooseNav(sql,'settings');await waitStatus('已有翻译表');
    denied=true;await bind('/demo/books/d','工作区文件读写验证失败');

@@ -1,3 +1,4 @@
+import {authorityReply} from './transm-mdline-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {requestTransm,loadTransm,saveTransmAdoptions} from '../ui/translation/transm-client.js';
@@ -25,15 +26,16 @@ test('wrong task or plan, HTTP failure, abort and missing plan rejected',async()
 
 test('read-only existing table, independent AI rows and historical fingerprints',async()=>{
  const r={source_line:1,sentence_index:0,fingerprint:'d'.repeat(64),AI_ID:'gpt',target_language:'zh-CN',corrected:'Heading',translated:'标题',task_id:taskId,result_sha256:'e'.repeat(64)};
- const value={schema:'ocr2md-transm/v1',state:'ready',source_rows,task_id:taskId,rows:[r,{...r,AI_ID:'muse'}],stale_rows:[{...r,fingerprint:'f'.repeat(64)}]};
+ const value=authorityReply({schema:'ocr2md-transm/v1',state:'ready',source_rows,task_id:taskId,rows:[r,{...r,AI_ID:'muse'}],stale_rows:[{...r,fingerprint:'f'.repeat(64)}]});
  const loaded=await loadTransm('/book',taskId,{fetcher:async(url,o)=>{
   assert.equal(url,'/labs/lab-transm/api/transm/load?workspace=%2Fbook');assert.equal(o.method,'GET');assert.equal(o.credentials,'same-origin');assert.equal(o.body,undefined);
   return {ok:true,json:async()=>value};
  }});
- assert.deepEqual(loaded.rows.map(x=>[x.AI_ID,x.stale]),[['gpt',false],['muse',false],['gpt',true]]);
- assert.deepEqual(loaded.rows.map(x=>[x.type,x.level]),[['table_caption','>'],['table_caption','>'],[null,null]]);
- const legacy=await loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,source_rows:source_rows.map(({type,level,...r})=>r)})})});
- assert(legacy.rows.every(r=>r.type===null&&r.level===null));
+ assert.deepEqual(loaded.rows.map(x=>[x.AI_ID,x.stale]),[['gpt',false],['muse',false]]);
+ assert.deepEqual(loaded.rows.map(x=>[x.type,x.level]),[['table_caption','>'],['table_caption','>']]);
+ assert.equal(loaded.staleRows.length,1);assert(!('type' in loaded.staleRows[0]));
+ await assert.rejects(loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,source_rows:source_rows.map(({type,level,...r})=>r)})})}),/属性/);
+ await assert.rejects(loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,mdlineSha256:'f'.repeat(64)})})}),/摘要/);
  await assert.rejects(loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,source_rows:[{...source_rows[0],level:'invalid'}]})})}),/属性/);
  assert.equal(loaded.comparison.text,'Heding');assert.equal(loaded.comparison.candidate('gpt',1),'Heading');
  assert(Object.isFrozen(loaded.rows)&&Object.isFrozen(loaded.rows[0]));
@@ -44,7 +46,7 @@ test('read-only existing table, independent AI rows and historical fingerprints'
 });
 
 test('discover the authoritative task without preparing or exporting JSON',async()=>{
- const value={schema:'ocr2md-transm/v1',state:'missing',source_rows:[],task_id:taskId,rows:[],stale_rows:[]};
+ const value=authorityReply({schema:'ocr2md-transm/v1',state:'missing',source_rows:[],task_id:taskId,rows:[],stale_rows:[]});
  const fetcher=async()=>({ok:true,json:async()=>value});
  const result=await loadTransm('/book',null,{fetcher});assert.equal(result.state,'missing');assert.equal(result.taskId,taskId);assert.deepEqual(result.rows,[]);
  await assert.rejects(loadTransm('/book',null,{fetcher:async()=>({ok:true,json:async()=>({...value,task_id:'bad'})})}));

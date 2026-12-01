@@ -1,3 +1,4 @@
+import {authorityReply} from './transm-mdline-fixture.mjs';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -24,7 +25,7 @@ try{
    const task=path=>createHash('sha256').update(path).digest('hex');
    const base=path=>({source_line:2,sentence_index:0,AI_ID:'gpt',corrected:'Heading abc.\n',translated:'标题',target_language:'zh-CN',task_id:task(path),fingerprint:'d'.repeat(64),result_sha256:'e'.repeat(64)});
    const raw='A long original sentence with enough words to wrap and scroll. '.repeat(75).trimEnd()+'\n';
-   const source_rows=[{source_line:2,sentence_index:0,raw,translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Short disputed text.\n',translatable:true,protected:[]}];
+   const source_rows=[{source_line:1,sentence_index:0,raw:"\n",translatable:false,protected:[]},{source_line:2,sentence_index:0,raw,translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Short disputed text.\n',translatable:true,protected:[]}];
    const saved=new Map(),path='/demo/books/c';
    const existing=path=>({rows:['gemini','gpt','muse'].flatMap((ai,i)=>[
      {...base(path),AI_ID:ai,corrected:raw.replace('original',['Gemini','GPT','Muse'][i])},
@@ -41,7 +42,7 @@ try{
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
        if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
-       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)};
+       const v=saved.get(path),reply=authorityReply({schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)});
        if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
        return r.fulfill({json:reply});
      }

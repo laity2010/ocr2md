@@ -69,6 +69,21 @@ class TransmTests(unittest.TestCase):
     def upstream(self):
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute('SELECT * FROM sentence').fetchall(),db.execute('SELECT * FROM translation ORDER BY source_line,sentence_index').fetchall()
+    def test_authoritative_attributes_reject_drift_and_preserve_history(self):
+        self.put('gpt');self.apply()
+        before=self.path.read_bytes()
+        result=self.load()
+        self.assertEqual(result['mdLines'],self.table['mdLines'])
+        self.assertEqual(result['mdlineSha256'],self.table['mdlineSha256'])
+        for key in ('mdLines','mdlineSha256'):
+            bad=copy.deepcopy(self.table);bad.pop(key)
+            with self.assertRaises(runtime.TranslationError):
+                transm.load_results(self.folder,lambda:bad)
+        bad=copy.deepcopy(self.table);bad['rows'][0]['type']='unknown'
+        with self.assertRaises(runtime.TranslationError):
+            transm.load_results(self.folder,lambda:bad)
+        self.assertEqual(self.path.read_bytes(),before)
+
     def test_preview_and_incremental_full_and_no_file_deletion(self):
         self.assertEqual(self.load()['state'],'missing')
         before=self.path.read_bytes();source=self.upstream()

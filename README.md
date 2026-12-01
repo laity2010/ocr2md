@@ -105,3 +105,6 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07F2 · MDLine 属性无损继承
 
 现有 GET transm/load 的 source_rows 从已核验的同一上游 translation 快照原样带回 type、level；客户端只对服务端判定当前指纹的句记录按 source_line/sentence_index 派生 type、level，旧指纹和旧协议无属性时明确显示未知，不以当前行号猜测历史类型。浏览 SQL 在 sentence_index 后显示两列，沿用公共 AG 和原生复选过滤。原文、上游、指纹、现有 11 个物理字段、写入/采用/导入、布局及其他列不变；不执行迁移、初始化或重译。直接 SQLite 夹具、客户端及双浏览器 SQL 浏览验证属性与历史隔离。
+
+### WP07F2E · 权威属性继承
+校译州验证待译快照的全文摘要、MDLine 完整清单、属性摘要、物理坐标和源行身份；属性缺失或不符拒绝，不补造类型。当前 SQL 只展示当前有效答卷，继承 type、level、PBS、line_type、title_level 等属性；旧指纹记录保留原始 SQLite 行和独立 stale_rows，只计数、不混入当前校译。未改变任务 ID、校译指纹、物理表结构、已保存答卷或采用状态。

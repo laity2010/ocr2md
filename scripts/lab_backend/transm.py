@@ -37,10 +37,39 @@ UPDATE=('UPDATE transm SET '+','.join(k+'=?' for k in FIELDS[len(KEY):])+
 MAX_TOTAL=64*1024*1024
 MAX_FILES=100
 
+def validate_mdline_attributes(table):
+    # Validate the upstream manifest against the same RAW, never classify it.
+    rows=table['rows'];attrs=table.get('mdLines')
+    markdown=''.join(r['raw'] for r in rows)
+    if sha(markdown)!=table.get('source_document_hash') or not isinstance(attrs,list) or sha(canonical({'sha256':table['source_document_hash'],'mdLines':attrs}))!=table.get('mdlineSha256'):
+        raise TranslationError(409,'MDLine 原文或属性摘要缺失、不符')
+    parts=markdown.split('\n')
+    lines=[t+'\n' for t in parts[:-1]]+([parts[-1]] if parts[-1] else [])
+    def u16(t):return len(t.encode('utf-16-le'))//2
+    if len(attrs)!=len(lines):raise TranslationError(409,'MDLine 属性覆盖不完整')
+    cursor=0
+    for number,(raw,m) in enumerate(zip(lines,attrs),1):
+        text=raw[:-1] if raw.endswith('\n') else raw
+        end=cursor+u16(raw)
+        if not (isinstance(m,dict) and all(type(m.get(k)) is int and m[k]>=0 for k in ('logical_id','base_blockid','line_offset','p','b','s')) and m['logical_id']>0 and m['base_blockid']>0
+                and m.get('source_line')==number and m.get('from')==cursor and m.get('to')==end and m.get('textTo')==cursor+u16(text)
+                and m.get('pbs')==f"p{m['p']}b{m['b']}s{m['s']}"
+                and isinstance(m.get('type'),str) and m['type'].strip() and isinstance(m.get('level'),str) and re.fullmatch(r'>*',m['level'])
+                and m.get('line_type') in ('title','text','blank') and 'title_level' in m
+                and (type(m['title_level']) is int and 1<=m['title_level']<=6 if m['line_type']=='title' else m['title_level'] is None)):
+            raise TranslationError(409,'MDLine 属性或物理坐标无效')
+        cursor=end
+    for r in rows:
+        n=r.get('source_line')
+        if not (type(n) is int and 1<=n<=len(attrs) and all(r.get(k)==attrs[n-1][k] for k in ('type','level')) and r.get('source_line_hash')==sha(lines[n-1])):
+            raise TranslationError(409,'原句与所属 MDLine 属性或身份不一致')
+    return attrs
+
 def source_index(table):
     """Fingerprint excludes whole-document identity but includes entire MDLine,
     RAW, boundaries and actual protected values, not only masked text."""
     if table.get('state')!='ready':raise TranslationError(409,'请先初始化并核验当前译句表')
+    validate_mdline_attributes(table)
     groups={}
     for row in table['rows']:groups.setdefault(row['source_line'],[]).append(row)
     result={}
@@ -274,7 +303,7 @@ def load_results(folder,reader):
         if identity(path)!=ident:raise TranslationError(409,'SQLite 文件已切换')
         # The original rows belong to the same verified snapshot used above.
         source_rows=[{k:r[k] for k in ('source_line','sentence_index','raw','protected','translatable','type','level')} for r in table['rows']] if exists else []
-        return {'schema':SCHEMA,'state':'ready' if exists else 'missing','task_id':task['task_id'],'rows':rows,'stale_rows':stale,'source_rows':source_rows,'adoption_revision':adoption_revision(task['task_id'],stored)}
+        return {'schema':SCHEMA,'state':'ready' if exists else 'missing','task_id':task['task_id'],'rows':rows,'stale_rows':stale,'source_rows':source_rows,'source_document_hash':table['source_document_hash'],'mdLines':table['mdLines'],'mdlineSha256':table['mdlineSha256'],'adoption_revision':adoption_revision(task['task_id'],stored)}
 
 def save_adoptions(folder,reader,revision,changes):
     """One CAS transaction. No client-provided text or schema operations."""
