@@ -7,3 +7,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"0f1b9e55c45b49bca88d00786ace7cd4","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"0f1b9e55c45b49bca88d00786ace7cd4","branch":"refs/heads/experiment/lab-transm","baseline":"71aa7d1f0dea1b695c6aa33730e19228c43dc934","event":"RUN_START","utc":"2026-12-01T07:30:52.063004+00:00","phase":"wp07f1-diagnosis","step":"fb8039b4646a4941aed13a7b93e86162"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"0f1b9e55c45b49bca88d00786ace7cd4","branch":"refs/heads/experiment/lab-transm","baseline":"71aa7d1f0dea1b695c6aa33730e19228c43dc934","event":"RUN_EXIT","utc":"2026-12-01T07:31:20.542238+00:00","phase":"wp07f1-diagnosis","step":"fb8039b4646a4941aed13a7b93e86162","exit_code":0}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"0f1b9e55c45b49bca88d00786ace7cd4","branch":"refs/heads/experiment/lab-transm","baseline":"71aa7d1f0dea1b695c6aa33730e19228c43dc934","event":"RUN_START","utc":"2026-12-01T07:32:20.653838+00:00","phase":"wp07f1-fixture-recheck","step":"209c6992038f448090c5e23fb9a82507"}
