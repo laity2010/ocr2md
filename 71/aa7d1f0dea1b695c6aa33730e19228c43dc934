@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"0f1b9e55c45b49bca88d00786ace7cd4","branch":"refs/heads/experiment/lab-transm","baseline":"71aa7d1f0dea1b695c6aa33730e19228c43dc934","event":"START","utc":"2026-12-01T07:23:10.970348+00:00","wp":"WP07F1","goal":"既有transm导航增加浏览 SQL，独立只读AG视图显示当前及历史SQL数据行全部字段；复用现有GET及V1列值过滤，不新增SQL写入或表；保留校正布局、历史、目录生命周期和默认恢复","retrospective":false}
