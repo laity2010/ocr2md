@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"fbe8418771e64ea7ad8be284ae7ab657","branch":"refs/heads/experiment/lab-transm","baseline":"9b68a82d1ca7d702a1a5385b73763de599854ab3","event":"START","utc":"2026-12-01T10:24:03.641296+00:00","wp":"WP07F2E","goal":"校译州严格继承 MDLine 权威属性及摘要；当前 SQL 行无未知属性，旧指纹单独保留，既有答卷和采用不改写","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"fbe8418771e64ea7ad8be284ae7ab657","branch":"refs/heads/experiment/lab-transm","baseline":"9b68a82d1ca7d702a1a5385b73763de599854ab3","event":"RUN_START","utc":"2026-12-01T10:25:07.732617+00:00","phase":"wp07f2e-build","step":"76955294ab80448ea72d561d368825f1"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"fbe8418771e64ea7ad8be284ae7ab657","branch":"refs/heads/experiment/lab-transm","baseline":"9b68a82d1ca7d702a1a5385b73763de599854ab3","event":"RUN_EXIT","utc":"2026-12-01T10:25:16.195248+00:00","phase":"wp07f2e-build","step":"76955294ab80448ea72d561d368825f1","exit_code":0}
