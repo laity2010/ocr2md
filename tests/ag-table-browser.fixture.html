@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Public AG table browser</title></head>
+<body style="margin:0;background:#2f383e"><div id="host" class="ocr-outline-grid" style="width:100%;height:600px"></div>
+<script type="module">
+import {mountAGTableBrowser,EnumCheckboxFilter} from '../ui/shared/ag-table-browser.js';
+const cols=[{field:'id',width:110},{field:'type',headerName:'Type',width:140,filter:EnumCheckboxFilter,suppressHeaderMenuButton:true,suppressHeaderFilterButton:false},{field:'value',width:200,sortable:true}];
+const rows=[{id:1,type:'text',value:'C'},{id:2,type:'title',value:'A'},{id:3,type:'table',value:'B'}];
+const host=document.getElementById('host');
+const resource=mountAGTableBrowser(host,{columns:cols,rows,getRowId:({data})=>String(data.id)});
+window.contract={resource,port:resource.port,cols,rows,clicks:[]};
+resource.port.setColumns(cols,'fixture');
+resource.port.onRowClicked(e=>window.contract.clicks.push(e.data.id));
+</script></body></html>

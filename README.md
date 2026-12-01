@@ -229,3 +229,7 @@ MDLine 的 type 直接继承逻辑行 block_type，即初始化时对应的 Mine
 ## 6. Git 历史查询
 
 使用 `git log --show-notes`、`git show <SHA>` 或 `git notes show <SHA>` 查询原提交、验收、失败与回退证据。远端 Notes 同步：`git fetch origin refs/notes/commits:refs/notes/commits`。构建历史不在 README 另列。
+
+## 公共 AG 表浏览组件（WP07F0）
+
+V2 原 Frame AG 挂载与构建适配器中已经验收的 v2BaseGridPort 实现提取至公开模块 ui/shared/ag-table-browser.js。V2 自身也使用此模块，不保留第二套实现；Frame 基线源码逐字节不变。公共 API：mountAGTableBrowser(host,{columns,rows,getRowId?,rowClassRules?}) → {port,layout,dispose}；port.setColumns(cols,tableViewIdentity)、setRows、fitColumns、getColumnState、setRowHeight、getColumns、getFilterModel、setFilterModel、getDisplayedRows、onRowClicked、focusRow 保留原行为；V2 特有媒体行样式由调用者传入。公共模块复用 V1 EnumCheckboxFilter 及原 CSS、AG 主题、原生排序/筛选/选中/调宽，默认不编辑、不排序（列可独立声明），不拥有 SQL/目录/导航/业务状态，不读写其他州数据。使用方以验收 Git 版本的同一公开源模块和原组件依赖接入（独立可构建的固定版本，不引用活动兄弟工作树的私有文件）；只提供本州列、记录和可选稳定行身份。V2 的两表读取、派生 View、定位与回写完全保持本州原接口。直接契约 tests/ag-table-browser.browser.test.mjs 双浏览器；V2 原真实工作台及跨版本过滤门禁继续验收。
