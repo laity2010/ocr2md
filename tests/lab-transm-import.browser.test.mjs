@@ -27,9 +27,14 @@ try{
    const saved=new Map();
    const existing=path=>({rows:[base(path),{...base(path),AI_ID:'muse',corrected:'Heading abc?\n'}],stale_rows:[{...base(path),fingerprint:'f'.repeat(64)}]});
    saved.set('/demo/books/c',{...existing('/demo/books/c'),rows:[base('/demo/books/c'),{...base('/demo/books/c'),AI_ID:'muse',corrected:'Heading abc?\n'},{...base('/demo/books/c'),AI_ID:'gemini',corrected:'Heading ab?\n'}]});
+   const scrollPath='/demo/books/scroll';
+   const longRaw='The original sentence has several words for scrolling and comparison. '.repeat(50).trimEnd()+'\n';
+   const scrollSource=[{source_line:2,sentence_index:0,raw:longRaw,translatable:true,protected:[]},{source_line:3,sentence_index:0,raw:'Short disputed text.\n',translatable:true,protected:[]}];
+   const longAnswer=(ai,n)=>({...base(scrollPath),AI_ID:ai,corrected:('The '+ai+' corrected sentence has words for comparison. ').repeat(n).trimEnd()+'\n'});
+   saved.set(scrollPath,{rows:[longAnswer('gpt',65),longAnswer('muse',35),longAnswer('gemini',50),...['gpt','muse','gemini'].map(ai=>({...base(scrollPath),AI_ID:ai,source_line:3,corrected:'Short '+ai+' text.\n'}))],stale_rows:[]});
    await page.route('**/labs/lab-frame/api/workspace-io/session',r=>r.fulfill({json:{authorized:true}}));
    await page.route('**/labs/lab-frame/api/workspace-io/roots',r=>r.fulfill({json:{allowedRoots:['/demo/books']}}));
-   await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
+   await page.route('**/labs/lab-frame/api/workspace-io/browse?*',r=>{const path=new URL(r.request().url()).searchParams.get('path');return r.fulfill({json:{path,children:path==='/demo/books'?['a','b','c','d','scroll'].map(name=>({name,path:'/demo/books/'+name})):[]}});});
    await page.route('**/labs/lab-frame/api/workspace-io/probe',r=>{probes.push(r.request().postDataJSON().workspace);return denied?r.fulfill({status:403,json:{error:'denied'}}):r.fulfill({json:{verified:true,readable:true,writable:true}});});
    const revision=path=>createHash('sha256').update(JSON.stringify(saved.get(path)??null)).digest('hex');
    await page.route('**/labs/lab-transm/api/transm/**',async r=>{
@@ -37,7 +42,7 @@ try{
      if(operation==='load'){
        assert.equal(r.request().method(),'GET');const path=u.searchParams.get('workspace');loads.push(path);
        if(path.endsWith('/a'))return r.fulfill({status:409,json:{error:'请先初始化译句表'}});
-       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?source_rows:[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)};
+       const v=saved.get(path),reply={schema:'ocr2md-transm/v1',state:v?'ready':'missing',task_id:task(path),source_rows:v?(path===scrollPath?scrollSource:source_rows):[],rows:v?.rows??[],stale_rows:v?.stale_rows??[],adoption_revision:revision(path)};
        if(hold&&path===hold.path){const h=hold;hold=null;h.started();await h.promise;try{await r.fulfill({json:reply});}catch{}return;}
        return r.fulfill({json:reply});
      }
@@ -314,6 +319,53 @@ try{
    assert.equal(await workspace.getByRole('checkbox',{name:'采用 gpt',exact:true}).isChecked(),true);
    await workspace.getByRole('checkbox',{name:'采用 gpt',exact:true}).uncheck();
    await page.locator('#global-save').click();await waitStatus('已保存');
+   await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
+   await bind(scrollPath,'已有翻译表');await chooseNav(settings,'transm');await waitStatus('✓ 翻译表 · 6 条');
+   const getScroll=ai=>workspace.locator('[data-ai-pane="'+ai+'"] .cm-scroller');
+   const scrollState=()=>page.evaluate(()=>{
+    return [...document.querySelectorAll('#workspace [data-ai-pane] .cm-scroller')].map(el=>{
+     const view=el.querySelector('.cm-content').cmTile.root.view;
+     const pos=view.state.doc.toString().lastIndexOf('\n原句\n')+1;
+     return {id:el.closest('[data-ai-pane]').dataset.aiPane,top:el.scrollTop,max:el.scrollHeight-el.clientHeight,
+      original:el.scrollTop+view.documentTop-el.getBoundingClientRect().top+view.lineBlockAt(pos).top};
+    });
+   });
+   await page.waitForFunction(()=>[...document.querySelectorAll('[data-ai-pane] .cm-scroller')].every(el=>el.scrollHeight-el.clientHeight>200));
+   const initial=await scrollState();
+   assert.equal(initial.length,3);assert(initial.every(x=>x.original>50&&x.max-x.original>50));
+   assert(new Set(initial.map(x=>Math.round(x.original))).size>1,'fixture must have unequal corrected heights');
+   const writesBefore=requests.length;
+   const rightBefore=await workspace.locator('#editor .cm-scroller').evaluate(el=>el.scrollTop);
+   const drive=async(ai,section,progress)=>{
+    // Native gesture ownership plus the browser's actual asynchronous scroll event.
+    // Synthetic gesture makes this deterministic on headless WebKit; do not call group internals.
+    await getScroll(ai).evaluate((el,{section,progress})=>{
+     const view=el.querySelector('.cm-content').cmTile.root.view;
+     const pos=view.state.doc.toString().lastIndexOf('\n原句\n')+1;
+     const anchor=el.scrollTop+view.documentTop-el.getBoundingClientRect().top+view.lineBlockAt(pos).top;
+     const max=el.scrollHeight-el.clientHeight;
+     el.dispatchEvent(new Event('touchstart',{bubbles:true}));
+     el.scrollTop=section==='original'?anchor+(max-anchor)*progress:anchor*progress;
+    },{section,progress});
+    await page.waitForFunction(({section,progress})=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-scroller')].every(el=>{
+     const v=el.querySelector('.cm-content').cmTile.root.view;
+     const pos=v.state.doc.toString().lastIndexOf('\n原句\n')+1;
+     const anchor=el.scrollTop+v.documentTop-el.getBoundingClientRect().top+v.lineBlockAt(pos).top,max=el.scrollHeight-el.clientHeight;
+     const expected=section==='original'?anchor+(max-anchor)*progress:anchor*progress;
+     return Math.abs(el.scrollTop-expected)<10;
+    }),{section,progress});
+   };
+   // Every pane can take over. Headings and each section's relative progress
+   // match even when text length and wrapped line count differ.
+   await drive('gpt','original',0);await drive('gemini','original',.5);await drive('muse','corrected',.5);
+   await drive('muse','original',.5);
+   const beforeFocus=await scrollState();assert(beforeFocus.every(x=>x.top>0));
+   await sleep(150);assert.deepEqual((await scrollState()).map(x=>Math.round(x.top)),beforeFocus.map(x=>Math.round(x.top)));
+   assert.equal(await workspace.locator('#editor .cm-scroller').evaluate(el=>el.scrollTop),rightBefore);
+   assert.equal(requests.length,writesBefore,'scrolling is viewport-only');
+   await workspace.locator('#editor .cm-content').evaluate(el=>{const v=el.cmTile.root.view;v.dispatch({selection:{anchor:v.state.doc.line(2).from},scrollIntoView:true});});
+   await page.waitForFunction(()=>[...document.querySelectorAll('#workspace [data-ai-pane] .cm-scroller')].every(el=>el.scrollTop<=1&&el.textContent.includes('Short disputed text.')));
+   assert.equal(requests.length,writesBefore);
    await chooseNav(workspace,'settings');await waitStatus('已有翻译表');
    denied=true;await bind('/demo/books/d','工作区文件读写验证失败');assert.equal(await nav(settings).locator('optgroup[label="transm"]').count(),0);
    assert.equal(requests.filter(x=>x.operation==='import').length,4);assert.deepEqual(forbidden,[]);assert.deepEqual(errors,[]);
