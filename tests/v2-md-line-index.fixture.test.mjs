@@ -53,7 +53,7 @@ function verifyFixture(createIndex,doc,blocks,sqlRows,mdLines){
         row.logical_id===id&&row.base_blockid===base&&row.p===p&&row.b===b&&row.s===s&&
         row.pbs===('p'+p+'b'+b+'s'+s)&&row.block_type===type&&row.type===type,'row identity '+id+'/'+offset);
       const remote=mdLines[row.source_line-1];
-      check(remote&&['source_line','logical_id','base_blockid','line_offset','from','to','textTo','type'].every(k=>remote[k]===row[k]),'public MDLine metadata parity '+row.source_line);
+      check(remote&&['source_line','logical_id','base_blockid','line_offset','from','to','textTo','type','pbs','p','b','s','level','line_type','title_level'].every(k=>remote[k]===row[k]),'public MDLine metadata parity '+row.source_line);
       check(row.from===cursor&&row.from===actual.from&&row.textTo===actual.to&&
         row.to===actual.to+1&&row.md_line===actual.text&&
         doc.sliceString(row.from,row.to)===row.md_line+'\n','actual CM6 line '+row.source_line);

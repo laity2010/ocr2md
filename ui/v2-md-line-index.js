@@ -27,7 +27,7 @@ export function createMdLineIndex(doc,intervals){
     const previous=intervals[i-1],next=intervals[i+1];
     if(!r||!positive(r.logicalId)||ids.has(r.logicalId)||
        r.logicalOrder!==i+1||!positive(r.baseBlockId)||
-       typeof r.blockType!=='string'||!nonnegative(r.p)||!nonnegative(r.b)||
+       typeof r.blockType!=='string'||!r.blockType.trim()||!nonnegative(r.p)||!nonnegative(r.b)||
        !nonnegative(r.s)||pbs.has(pbsKey(r))||Object.hasOwn(r,'groupEndPad')||
        r.from!==cursor||!positive(r.to)||r.to<=r.from||r.to>doc.length)
       throw new Error('Invalid owned MD Line interval');
@@ -59,11 +59,14 @@ export function createMdLineIndex(doc,intervals){
         throw new Error('MD Line boundary cuts a real source line');
       const text=line.text;
       const title=titles.has(number);
+      // The review state's public physical-line index owns quote depth.
+      const quote=text.match(/^[ \t]*(?:>[ \t]*)+/)?.[0]??'';
+      const level='>'.repeat((quote.match(/>/g)??[]).length);
       const row=Object.freeze({
         logical_id:block.logicalId,base_blockid:block.baseBlockId,
         pbs:'p'+block.p+'b'+block.b+'s'+block.s,p:block.p,b:block.b,s:block.s,
         line_offset:owned.length,source_line:number,from,to,textTo:line.to,
-        md_line:text,block_type:block.blockType,type:block.blockType,
+        md_line:text,block_type:block.blockType,type:block.blockType,level,
         line_type:title?'title':text.trim()===''?'blank':'text',
         title_level:title?titleSourceParts(text).level:null,
       });

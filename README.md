@@ -156,7 +156,7 @@ assert_schema 仅要求 mineru_base、logical_block 两张本州表存在，校�
 
 MDLine 的 type 直接继承逻辑行 block_type，即初始化时对应的 MinerU 原始元素 type；子元素分别继承自身类型，不用共享 base_blockid 的父类型覆盖。空行仍保留物理归属及原始 type，line_type 与 title_level 保持原来的实时 Markdown 派生语义，不因标题修订或类型继承互相覆盖。此处不增加分类器、不改正文或持久化字段、不增加实体表。
 
-既有授权只读 GET /labs/lab-ocr-v2/api/mineru-base/markdown 的 v2-logical-md/v3 响应增补 mdLines 数组，按实际物理行顺序，每项提供 source_line、logical_id、base_blockid、line_offset、from、to、textTo、type；坐标与当前 CM6 公共行索引一致（UTF-16 半开区间，包含真实 LF，textTo 为 LF 前）。原 markdown、sha256、rowCount、segments 及版本不变；v2 旧虚拟换行格式不提供该字段。下游以 mdLines 的 type 为上游继承属性，不另写分类器；手动插入正文中的 HTML/图片不会自动改变原始块 type。该接口不新增 level 分类，也不改其他州。
+既有授权只读 GET /labs/lab-ocr-v2/api/mineru-base/markdown 的 v2-logical-md/v3 响应增补 mdLines 数组，按实际物理行顺序，每项提供 source_line、logical_id、base_blockid、line_offset、from、to、textTo、type；坐标与当前 CM6 公共行索引一致（UTF-16 半开区间，包含真实 LF，textTo 为 LF 前）。原 markdown、sha256、rowCount、segments 及版本不变；v2 旧虚拟换行格式不提供该字段。下游以 mdLines 的 type 为上游继承属性，不另写分类器；手动插入正文中的 HTML/图片不会自动改变原始块 type。WP07F2B 将保存态 mdLines 投影接入与 CM6 完全相同的 V2 公共行索引：在既有字段上增加 pbs、p/b/s、level（零级为空字符串）、line_type、title_level（非标题为 null），以及绑定同一正文摘要和全部属性的 mdlineSha256（canonical JSON SHA-256）；旧 type 仍为逻辑块元素类型，不混淆为行语法类型。非空有效 type、真实 LF 及所有行归属由该索引校验；无独立分类器或物理表。后端通过本州只读 Node 适配器复用已安装的 CM6/Markdown 模块，运行时失败拒绝快照，不生成默认属性。
 
 验收：直接索引 14 行、Python Markdown 往返 6/6、真实隔离 SQLite 新书491行/已编辑497行，以及 Chromium/WebKit 的 CM6 索引与公开 mdLines 全字段逐行一致；涵盖 table_caption、table_body、table_footnote、image_body、原始标题及空行、UTF-16 和原文无损。原用户库未主动写入，物理 iPad 未实机验证。
 

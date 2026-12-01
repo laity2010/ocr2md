@@ -7,6 +7,8 @@ changing any bytes without a newly authorized span-edit contract is rejected.
 from __future__ import annotations
 from hashlib import sha256
 from dataclasses import replace
+import json, os, shutil, subprocess
+from pathlib import Path
 from v2_pbs import validate_pbs
 from v2_logical_contract import LogicalRow
 
@@ -138,24 +140,33 @@ def to_markdown(rows, *, format=FORMAT):
             'rowCount':len(validated),'lengthUtf16':start_utf16,'segments':spans}
 
 
-def mdline_type_rows(rows):
-    """Read-only physical MDLine metadata from one validated real-LF revision.
-
-    The logical block already carries its own original MinerU element type.
-    Children may share a base_blockid with their parent; never substitute
-    the parent's type. No Markdown syntax classification or text duplication.
+def mdline_type_rows(rows, *, snapshot=None):
+    """Authoritative saved MDLine projection using the existing CM6 index.
+    This adapter passes only a validated real-LF revision to the same
+    JavaScript index used by the review UI. No DB mutation or extra table.
     """
-    result=[]
-    offset=0
-    for block in owned_rows(rows):
-        for line_offset,text in enumerate(block.markdown_text.split('\n')[:-1]):
-            text_to=offset+length_utf16(text)
-            result.append(dict(source_line=len(result)+1,logical_id=block.logical_id,
-                               base_blockid=block.base_blockid,line_offset=line_offset,
-                               **{'from':offset,'to':text_to+1,'textTo':text_to},
-                               type=block.block_type))
-            offset=text_to+1
+    validated=owned_rows(rows)
+    if not validated:return []
+    if any(not r.block_type.strip() for r in validated):
+        raise ValueError('MDLine type is empty')
+    snapshot=to_markdown(validated,format=OWNED_FORMAT) if snapshot is None else snapshot
+    node=os.environ.get('OCR2MD_NODE') or shutil.which('node',path=os.environ.get('PATH',os.defpath)+':/opt/homebrew/bin:/usr/local/bin')
+    if not node:raise ValueError('MDLine authority runtime unavailable')
+    try:
+        proc=subprocess.run([node,str(Path(__file__).with_name('v2_mdline_public.mjs'))],
+            input=json.dumps(snapshot,ensure_ascii=False),encoding='utf-8',
+            capture_output=True,check=True,timeout=20)
+        result=json.loads(proc.stdout)
+    except (OSError,subprocess.SubprocessError,ValueError) as exc:
+        raise ValueError('MDLine authoritative projection failed') from exc
+    if not isinstance(result,list) or len(result)!=snapshot['markdown'].count('\n'):
+        raise ValueError('MDLine coverage mismatch')
     return result
+
+
+def mdline_attributes_digest(snapshot):
+    return digest(json.dumps({'sha256':snapshot['sha256'],'mdLines':snapshot['mdLines']},
+                             ensure_ascii=False,sort_keys=True,separators=(',',':')))
 
 
 def from_markdown(snapshot):

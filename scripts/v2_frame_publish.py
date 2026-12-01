@@ -30,6 +30,10 @@ V2_BACKEND_FILES=(
     'scripts/v2_md_block.py',
     'scripts/v2_table_recovery.py',
     'scripts/v2_markdown_roundtrip.py',
+    'scripts/v2_mdline_public.mjs',
+    'ui/v2-md-line-index.js',
+    'ui/v2-live-block-type.js',
+    'ui/lab-ocr/title-view.js',
     'scripts/v2_pdf_projection.py',
     'scripts/v2_pbs.py',
 )
