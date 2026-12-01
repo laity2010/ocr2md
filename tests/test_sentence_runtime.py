@@ -93,7 +93,7 @@ class RuntimeTests(unittest.TestCase):
             with patch.object(runtime,'dispatch',return_value={'state':'ready','rows':[]}) as dispatch:
                 runtime.handle(handler,op,urlsplit('/'),common)
                 return out[0],dispatch.call_count
-        body={'workspace':'/fixture','source_document_hash':'a'*64}
+        body={'workspace':'/fixture','source_document_hash':'a'*64,'mdlineSha256':'d'*64}
         for op,method,origin,payload,cookie,expected in [
             ('sentence/open','GET','https://example.test',body,'valid',405),
             ('sentence/open','POST','https://evil.test',body,'valid',403),

@@ -49,7 +49,7 @@ def snapshot_hash(snapshot):
         raise SentenceError(409, 'V2 快照摘要或大小无效')
     return digest
 
-def public_line_types(snapshot):
+def public_line_attributes(snapshot):
     """Validate V2 public physical line identity; never infer original type."""
     markdown=snapshot['markdown']
     lines=list(_mdlines(markdown))
@@ -57,7 +57,9 @@ def public_line_types(snapshot):
     segments=snapshot.get('segments')
     if not isinstance(metadata,list) or len(metadata)!=len(lines) or not isinstance(segments,list):
         raise SentenceError(409,'V2 MDLine 原始类型元数据缺失或行数不符')
-    kinds=[]
+    digest=hashlib.sha256(json.dumps({'sha256':snapshot['sha256'],'mdLines':metadata},ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    if snapshot.get('mdlineSha256')!=digest:
+        raise SentenceError(409,'V2 MDLine 属性摘要缺失或不符')
     offset=block_index=line_offset=0
     for number,((text,eol),m) in enumerate(zip(lines,metadata),1):
         text_to=offset+_offsets(text)[1]
@@ -75,11 +77,25 @@ def public_line_types(snapshot):
                 'line_offset':line_offset,'from':offset,'to':end,'textTo':text_to}.items()) or
             not b['startUtf16']<=offset<end<=b['endUtf16']):
             raise SentenceError(409,'V2 MDLine 原始类型或坐标不符')
-        kinds.append(kind)
+        level=m.get('level')
+        if (not kind.strip() or not isinstance(level,str) or not re.fullmatch(r'>*',level)
+            or any(type(m.get(k)) is not int or m[k]!=b[k] for k in ('p','b','s'))
+            or m.get('pbs')!=f"p{b['p']}b{b['b']}s{b['s']}"
+            or m.get('line_type') not in ('title','text','blank') or 'title_level' not in m
+            or (not (type(m['title_level']) is int and 1<=m['title_level']<=6) if m['line_type']=='title' else m['title_level'] is not None)):
+            raise SentenceError(409,'V2 MDLine 结构属性缺失或无效')
         line_offset+=1
         offset=end
-    return kinds
+    return metadata
 
+def public_line_types(snapshot):
+    return [m['type'] for m in public_line_attributes(snapshot)]
+
+def assert_inherited(rows, metadata):
+    for r in rows:
+        n=r['source_line']
+        if type(n) is not int or not 1<=n<=len(metadata) or any(r[k]!=metadata[n-1][k] for k in ('type','level')):
+            raise SentenceError(409,f'句表 MDLine 属性不一致：第 {n} 行；保留原表，请检查审阅州及句表来源')
 
 def file_identity(path):
     try:
@@ -91,7 +107,7 @@ def file_identity(path):
     return st.st_dev, st.st_ino
 
 
-def dispatch(folder, operation, expected_hash, reader, *, prepare=prepare_sentence_rows, changes=None):
+def dispatch(folder, operation, expected_hash, reader, *, prepare=prepare_sentence_rows, changes=None, expected_mdline_hash=None):
     """Authorized runtime service. No upstream private row reads or writes."""
     path = folder / DB_NAME
     identity = file_identity(path)
@@ -100,26 +116,30 @@ def dispatch(folder, operation, expected_hash, reader, *, prepare=prepare_senten
         if file_identity(path) != identity:
             raise SentenceError(409, 'SQLite 文件已切换，请重新打开工作目录')
 
-    initial_types = None
+    initial_attrs = None
 
     def current():
         verify_identity()
         snapshot = reader()
         if snapshot_hash(snapshot) != expected_hash:
             raise SentenceError(409, '上游 MDLine 已变化，请重新打开工作目录')
-        kinds=public_line_types(snapshot)
-        if initial_types is not None and kinds!=initial_types:
+        attrs=public_line_attributes(snapshot)
+        if expected_mdline_hash is not None and snapshot['mdlineSha256']!=expected_mdline_hash:
+            raise SentenceError(409,'上游 MDLine 属性版本已变化，请重新打开工作目录')
+        if initial_attrs is not None and attrs!=initial_attrs:
             raise SentenceError(409, '上游 MDLine 类型已变化，请重新打开工作目录')
         verify_identity()
         return snapshot
 
     snapshot = current()
     markdown = snapshot['markdown']
-    initial_types=public_line_types(snapshot)
+    initial_attrs=public_line_attributes(snapshot)
+    initial_types=[m['type'] for m in initial_attrs]
+    initial_levels=[m['level'] for m in initial_attrs]
 
     def response(state, rows):
         verify_identity()
-        return {'state': state, 'source_document_hash': expected_hash, 'rows': rows}
+        return {'state': state, 'source_document_hash': expected_hash, 'rows': rows, **({'mdlineSha256':expected_mdline_hash} if expected_mdline_hash is not None else {})}
 
     # mode=rw cannot silently create a new database. The V2 public read
     # verifies its own schema. The sentence connection uses only its own table.
@@ -129,23 +149,22 @@ def dispatch(folder, operation, expected_hash, reader, *, prepare=prepare_senten
 
     if operation == 'save':
         with closing(connect()) as db:
-            changed = SentenceStore(db).save_choices(markdown, changes, verify_source=current,line_types=initial_types)
+            changed = SentenceStore(db).save_choices(markdown, changes, verify_source=current,line_types=initial_types,line_levels=initial_levels)
         return response('ready', changed)
     if operation == 'open':
         with closing(connect()) as db:
             store=SentenceStore(db)
             state, rows = store.inspect(markdown, verify_source=current)
-            if state=='legacy' or (state=='ready' and any(r['type']!=initial_types[r['source_line']-1] for r in rows)):
-                store.upgrade(markdown,initial_types,verify_source=current)
-                state, rows=store.inspect(markdown,verify_source=current)
+            if state=='legacy':
+                raise SentenceError(409,'旧句表需要显式迁移或初始化；普通加载不改写')
+            if state=='ready':assert_inherited(rows,initial_attrs)
         if state != 'missing':
             return response(state, rows)
     elif operation != 'reinitialize':
         raise SentenceError(404, '未知句表操作')
 
     rows = prepare(snapshot)
-    if any(r['type']!=initial_types[r['source_line']-1] for r in rows):
-        raise SentenceError(409,'句表 MDLine 原始类型不一致')
+    assert_inherited(rows,initial_attrs)
     with closing(connect()) as db:
         store = SentenceStore(db)
         if operation == 'reinitialize':
@@ -158,9 +177,8 @@ def dispatch(folder, operation, expected_hash, reader, *, prepare=prepare_senten
                 if str(error) != 'sentence table already exists; automatic initialization refused':
                     raise
                 state, existing = store.inspect(markdown, verify_source=current)
-                if state=='legacy' or (state=='ready' and any(r['type']!=initial_types[r['source_line']-1] for r in existing)):
-                    store.upgrade(markdown,initial_types,verify_source=current)
-                    state, existing=store.inspect(markdown,verify_source=current)
+                if state=='legacy':raise SentenceError(409,'旧句表需要显式迁移或初始化')
+                if state=='ready':assert_inherited(existing,initial_attrs)
                 return response(state, existing)
     return response('ready', rows)
 
@@ -171,27 +189,29 @@ def read_saved_sentences(folder, reader):
     identity=file_identity(path)
     snapshot=reader()
     digest=snapshot_hash(snapshot)
-    kinds=public_line_types(snapshot)
+    attributes=public_line_attributes(snapshot)
     def verify():
         if file_identity(path)!=identity:
             raise SentenceError(409,'SQLite 文件已切换')
         current=reader()
-        if snapshot_hash(current)!=digest or public_line_types(current)!=kinds:
+        if snapshot_hash(current)!=digest or public_line_attributes(current)!=attributes:
             raise SentenceError(409,'上游已保存 MDLine 已变化，请重新读取')
         if file_identity(path)!=identity:
             raise SentenceError(409,'SQLite 文件已切换')
     with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True,timeout=10)) as db:
         db.execute('PRAGMA query_only=ON')
         state,rows=SentenceStore(db).inspect(snapshot['markdown'],verify_source=verify)
-        if state!='ready' or any(r['type']!=kinds[r['source_line']-1] for r in rows):
+        if state!='ready':
             raise SentenceError(409,'句表未初始化、已过期或需要在 Sentence 州迁移；只读读取不会修改它')
+        assert_inherited(rows,attributes)
         verify()
     # Full record digest detects changed arbitration even with unchanged Markdown.
     payload=json.dumps(rows,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode('utf-8')
     if len(payload)>MAX_SNAPSHOT:
         raise SentenceError(413,'句表快照超限')
     return {'schema':'ocr2md-sentence-snapshot/v1','source_document_hash':digest,
-            'sentence_sha256':hashlib.sha256(payload).hexdigest(),'rows':rows}
+            'sentence_sha256':hashlib.sha256(payload).hexdigest(),'rows':rows,
+            'mdlineSha256':snapshot['mdlineSha256'],'mdLines':attributes}
 
 
 def handle(handler, operation, parsed, common):
@@ -232,7 +252,7 @@ def handle(handler, operation, parsed, common):
             raise SentenceError(400, '请求体不完整')
         payload = json.loads(raw)
         op = operation.split('/')[-1]
-        expected = {'workspace','source_document_hash'} | ({'confirm'} if op == 'reinitialize' else set())
+        expected = {'workspace','source_document_hash','mdlineSha256'} | ({'confirm'} if op == 'reinitialize' else set())
         if op == 'save': expected.add('changes')
         if not isinstance(payload, dict) or set(payload) != expected:
             raise SentenceError(422, '句表请求字段不合法')
@@ -241,7 +261,10 @@ def handle(handler, operation, parsed, common):
             raise SentenceError(422, '来源摘要无效')
         if op == 'reinitialize' and payload['confirm'] != 'reinitialize-sentence-table':
             raise SentenceError(422, '缺少重新初始化确认')
-        extra = {}
+        mdline_digest=payload['mdlineSha256']
+        if not isinstance(mdline_digest,str) or not re.fullmatch('[0-9a-f]{64}',mdline_digest):
+            raise SentenceError(422,'MDLine 属性摘要无效')
+        extra = {'expected_mdline_hash':mdline_digest}
         if op == 'save':
             changes = payload['changes']
             fields = {'source_line','source_line_hash','candidates_hash','previous_engine','adopted_engine'}

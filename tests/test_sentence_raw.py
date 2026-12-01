@@ -55,6 +55,12 @@ class RawTests(unittest.TestCase):
                 old=create_legacy(db,md,plans)
                 self.assertEqual(SentenceStore(db).inspect(md),('legacy',[]))
             def no_engines(_):raise AssertionError('migration must preserve candidates, not rerun engines')
+            evidence=path.read_bytes()
+            with self.assertRaises(runtime.SentenceError):
+                runtime.dispatch(folder,'open',snap['sha256'],lambda:base.existing_markdown(folder),prepare=no_engines)
+            self.assertEqual(path.read_bytes(),evidence)
+            with closing(sqlite3.connect(path)) as db:
+                SentenceStore(db).upgrade(md,runtime.public_line_types(snap))
             result=runtime.dispatch(folder,'open',snap['sha256'],lambda:base.existing_markdown(folder),prepare=no_engines)
             self.assertEqual(result['state'],'ready')
             rows=result['rows'];self.assertEqual(rebuild_markdown(rows),md)
@@ -108,6 +114,11 @@ class OriginalTypeTests(unittest.TestCase):
             types=runtime.public_line_types(snap)
             self.assertTrue({'title','table_caption','table_body','table_footnote','image_body'}.issubset(set(types)),set(types))
             expected=[{**r,'type':types[r['source_line']-1]} for r in old]
+            with self.assertRaises(runtime.SentenceError):
+                runtime.dispatch(folder,'open',snap['sha256'],lambda:base.existing_markdown(folder),prepare=no_engines)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertTrue(SentenceStore(db).is_raw_v1())
+                SentenceStore(db).upgrade(md,types)
             result=runtime.dispatch(folder,'open',snap['sha256'],lambda:base.existing_markdown(folder),prepare=no_engines)
             self.assertEqual(result['rows'],expected)
             self.assertEqual(rebuild_markdown(result['rows']),md)

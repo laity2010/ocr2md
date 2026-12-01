@@ -43,19 +43,19 @@ try{
    }
    await page.route("**/labs/lab-sentence/api/sentence/*",async r=>{
     assert.equal(r.request().method(),"POST");const body=r.request().postDataJSON();
-    assert.equal(body.workspace,"/fixture");assert.equal(body.source_document_hash,fixture.sha256);
+    assert.equal(body.workspace,"/fixture");assert.equal(body.source_document_hash,fixture.sha256);assert.equal(body.mdlineSha256,fixture.mdlineSha256);
     if(r.request().url().endsWith("/save")){
      batches.push(body.changes);
      if(batches.length===1)await new Promise(resolve=>{releaseFirst=resolve;startFirst();});
      if(failSave&&batches.length>1)return r.fulfill({status:503,json:{error:"injected idle save failure"}});
-     return r.fulfill({json:{state:'ready',source_document_hash:fixture.sha256,rows:saveBatch(body.changes)}});
+     return r.fulfill({json:{state:'ready',source_document_hash:fixture.sha256,mdlineSha256:fixture.mdlineSha256,rows:saveBatch(body.changes)}});
     }
     if(r.request().url().endsWith("/reinitialize")){
      resets++;assert.equal(body.confirm,"reinitialize-sentence-table");
      if(failReset)return r.fulfill({status:503,json:{error:"injected reset failure"}});
      stale=false;currentRows=payload.rows;
     }else{opens++;assert(!("confirm" in body));}
-    return r.fulfill({json:{state:stale?"stale":"ready",source_document_hash:fixture.sha256,rows:stale?[]:currentRows}});
+    return r.fulfill({json:{state:stale?"stale":"ready",source_document_hash:fixture.sha256,mdlineSha256:fixture.mdlineSha256,rows:stale?[]:currentRows}});
    });
    await page.route("**/labs/lab-ocr-v2/api/mineru-base/markdown?*",r=>{assert.equal(r.request().method(),"GET");assert.equal(new URL(r.request().url()).searchParams.get("workspace"),"/fixture");return failRead?r.fulfill({status:404,json:{error:"missing table"}}):r.fulfill({json:fixture});});
    await page.addInitScript(()=>localStorage.setItem("ocr2md.lab-sentence.settings.json.v1",JSON.stringify({settings:{"globalUi.font.family":{key:"family",category1:"全局 UI",category2:"字体",comment:"Sarasa",value:"Sarasa",range:{kind:"readonly"}},"globalUi.font.size":{key:"size",category1:"全局 UI",category2:"字体",comment:"字号",value:16,range:{min:8,max:32,step:1}},"workspace.dataDirectory":{key:"dataDirectory",category1:"工作区",category2:"目录",comment:"资料目录绑定",value:"/fixture",range:{kind:"server-directory"}}}})));

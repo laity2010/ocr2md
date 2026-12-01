@@ -8,7 +8,7 @@ export async function sha256(text){
 const integer=(v,min=0)=>Number.isSafeInteger(v)&&v>=min;
 // Pure Markdown input, independent of OCR structure. LF belongs to the line
 // that it terminates; an EOF cursor after LF is not a physical source line.
-export async function createMDLineSnapshot(markdown,originalTypes=null){
+export async function createMDLineSnapshot(markdown,originalTypes=null,authority=null){
  require(typeof markdown==='string'&&new TextEncoder().encode(markdown).length<=8*1024*1024,'Markdown 快照大小无效');
  const sourceSha256=await sha256(markdown),lines=[];
  for(let from=0;from<markdown.length;){
@@ -18,7 +18,8 @@ export async function createMDLineSnapshot(markdown,originalTypes=null){
  }
  const types=originalTypes===null?mdlineTypes(markdown):originalTypes;let owner=null;
  for(const [i,line] of lines.entries()){
-  line.type=types[i];line.level=quoteLevel(line.text);
+  line.type=types[i];line.level=authority?authority[i].level:quoteLevel(line.text);
+  if(authority)line.attributes=Object.freeze({...authority[i]});
   if(line.text.trim()===''&&owner){line.ownerLine=owner.sourceLine;owner.ownedTail+=line.text+line.eol;}
   else{owner=line;line.ownerLine=line.sourceLine;line.ownedTail=line.eol;}
  }
@@ -51,7 +52,12 @@ export async function importSnapshot(input){
  for(const b of blocks){const seen=new Set();let node=b;while(node){require(!seen.has(node.logicalId),'父块循环');seen.add(node.logicalId);if(node.parentId===null)break;node=byId.get(node.parentId);require(node,'父块缺失');}}
  const metadata=input.mdLines;
  require(Array.isArray(metadata),'V2 MDLine 原始类型元数据缺失');
- const physical=await createMDLineSnapshot(md,metadata.map(m=>m?.type));
+ const canonical=value=>value===null||typeof value!=='object'?JSON.stringify(value):
+  Array.isArray(value)?'['+value.map(canonical).join(',')+']':
+  '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+canonical(value[k])).join(',')+'}';
+ require(await sha256(canonical({sha256:digest,mdLines:metadata}))===input.mdlineSha256,'V2 MDLine 属性摘要缺失或不符');
+ require(metadata.every(m=>m&&typeof m.level==='string'&&/^>*$/.test(m.level)),'V2 MDLine 引用层级无效');
+ const physical=await createMDLineSnapshot(md,metadata.map(m=>m?.type),metadata);
  require(metadata.length===physical.lines.length,'V2 MDLine 原始类型行数不符');
  let blockIndex=0,lineOffset=0;
  physical.lines.forEach((line,i)=>{
@@ -59,9 +65,12 @@ export async function importSnapshot(input){
   const b=blocks[blockIndex],m=metadata[i];
   require(b&&m&&line.to<=b.to&&m.source_line===line.sourceLine&&m.logical_id===b.logicalId&&
    m.base_blockid===b.baseBlockId&&m.line_offset===lineOffset++&&m.from===line.from&&m.to===line.to&&
-   m.textTo===line.textTo&&typeof m.type==='string'&&m.type.length>0&&m.type===b.blockType,'V2 MDLine 原始类型或坐标不符');
+   m.textTo===line.textTo&&typeof m.type==='string'&&m.type.trim().length>0&&m.type===b.blockType&&
+   [m.p,m.b,m.s].every(v=>integer(v))&&m.p===b.p&&m.b===b.b&&m.s===b.s&&
+   m.pbs==='p'+b.p+'b'+b.b+'s'+b.s&&['title','text','blank'].includes(m.line_type)&&
+   (m.line_type==='title'?integer(m.title_level,1)&&m.title_level<=6:m.title_level===null),'V2 MDLine 原始类型或坐标不符');
  });
- return physical;
+ return Object.freeze({...physical,mdlineSha256:input.mdlineSha256});
 }
 export async function readV2Snapshot(workspace,fetcher=fetch){
  require(typeof workspace==='string'&&workspace.length>0,'未绑定资料目录');

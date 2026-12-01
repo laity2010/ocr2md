@@ -190,3 +190,8 @@ Python 8/8、Node 14/14 PASS：真实 V2 夹具 497 MDLine 初始化为 677 句�
 ## WP04F6 · 下游只读已保存句表快照
 
 `GET /labs/lab-sentence/api/sentence/snapshot?workspace=授权目录` 是唯一新增的下游运行公开接口，复用 Frame F02 Cookie、目录白名单及来源校验（无 Origin 的同源 GET 可用）。只读 V2 已保存 MDLine，并用 SQLite `mode=ro` + `query_only` 和 SentenceStore 自有表事务检查读取已保存句记录；不调用 probe、分句引擎、初始化、迁移或保存。缺表、旧 schema、原文或 type 不一致返回 409 且不返回旧行；非法目录/未授权拒绝，失败不产生数据变更。返回 `schema=ocr2md-sentence-snapshot/v1`、`source_document_hash`、`sentence_sha256`（按 UTF-8、ensure_ascii=False、sort_keys=True、紧凑分隔符序列化完整有序 rows 后 SHA-256）、`rows`（当前正式完整列，顺序 source_line/sentence_index），用于下游引用及仲裁版本溯源。只读取已提交的仲裁，不读取浏览器未落盘内存。旧 open/save/reinitialize 及 UI、DDL 不变。直接测试 `python3 -m unittest discover -s tests -p test_sentence_readonly.py -v`。
+
+## WP07F2C · MDLine 联邦属性继承
+
+运行态 V2 快照必须包含完整 mdLines 与 mdlineSha256；按同一已保存源文档、行坐标、逻辑块及PBS核验，继承 type/level 和其余结构属性，引用层级不再由分句州运行路径重新识别。初始化使用公开属性；仲裁保存验证原表 type/level 并沿用已验证值。原句表的物理 Schema、RAW、候选、人工采用和既有 sentence_sha256 语义不变。公开下游快照附加全量 mdLines/mdlineSha256（包含被折入 RAW 尾部的空行，避免丢失物理行属性）；原行类型或引用层级不一致、旧 schema 不允许普通加载自动迁移。旧纯函数离线历史夹具兼容仅用于测试/显式独立迁移，运行路径不得调用其分类兜底；旧用户库保留，未执行任何自动重建。
+浏览器 open/save/reinitialize 请求与回执均绑定 mdlineSha256，拒绝正文未变但 PBS 等属性版本已变的旧客户端请求。旧式直接测试接口仅供隔离夹具，真实 HTTP 必须具备属性摘要。

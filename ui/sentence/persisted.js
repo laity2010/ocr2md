@@ -41,12 +41,12 @@ export function persistedReview(snapshot,rows){
 export async function requestSentence(workspace,snapshot,{reinitialize=false,fetcher=fetch}={}){
  const response=await fetcher('/labs/lab-sentence/api/sentence/'+(reinitialize?'reinitialize':'open'),{
   method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({workspace,source_document_hash:snapshot.documentVersion,
+  body:JSON.stringify({workspace,source_document_hash:snapshot.documentVersion,mdlineSha256:snapshot.mdlineSha256,
    ...(reinitialize?{confirm:'reinitialize-sentence-table'}:{})})
  });
  const result=await response.json().catch(()=>null);
  if(!response.ok)throw Error(result?.error||'句表 HTTP '+response.status);
- require(result?.source_document_hash===snapshot.documentVersion&&['ready','stale'].includes(result.state)&&Array.isArray(result.rows),'句表回执无效');
+ require(result?.source_document_hash===snapshot.documentVersion&&result.mdlineSha256===snapshot.mdlineSha256&&['ready','stale'].includes(result.state)&&Array.isArray(result.rows),'句表回执无效');
  require(result.state!=='stale'||result.rows.length===0,'过期句表不得显示为当前数据');
  return {...result,review:result.state==='ready'?persistedReview(snapshot,result.rows):null};
 }
@@ -59,11 +59,11 @@ export async function saveSentenceChoices(workspace,snapshot,batch,{fetcher=fetc
  })));
  const response=await fetcher('/labs/lab-sentence/api/sentence/save',{
   method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({workspace,source_document_hash:snapshot.documentVersion,changes})
+  body:JSON.stringify({workspace,source_document_hash:snapshot.documentVersion,mdlineSha256:snapshot.mdlineSha256,changes})
  });
  const result=await response.json().catch(()=>null);
  if(!response.ok)throw Error(result?.error||'保存 HTTP '+response.status);
- require(result?.state==='ready'&&result.source_document_hash===snapshot.documentVersion&&Array.isArray(result.rows),'保存回执无效');
+ require(result?.state==='ready'&&result.source_document_hash===snapshot.documentVersion&&result.mdlineSha256===snapshot.mdlineSha256&&Array.isArray(result.rows),'保存回执无效');
  const ordered=[...batch].sort((a,b)=>a.line-b.line);
  let i=0;
  for(const c of ordered){

@@ -40,7 +40,7 @@ def prepare_sentence_rows(snapshot):
     digest = hashlib.sha256(markdown.encode('utf-8')).hexdigest()
     if result['source_document_hash'] != digest:
         raise ValueError('candidate document hash mismatch')
-    return build_sentence_rows(markdown, result['plans'],result['line_types'])
+    return build_sentence_rows(markdown, result['plans'],result['line_types'],result['line_levels'])
 
 
 def initialize_sentence_table(connection, snapshot):

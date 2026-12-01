@@ -26,7 +26,14 @@ class ReadOnlyTests(unittest.TestCase):
             before=evidence();result=read();self.assertEqual(result['rows'],rows)
             self.assertEqual(result['source_document_hash'],snap['sha256'])
             self.assertEqual(result['sentence_sha256'],hashlib.sha256(json.dumps(rows,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest())
+            self.assertEqual(result['mdLines'],snap['mdLines'])
+            self.assertEqual(result['mdlineSha256'],snap['mdlineSha256'])
             self.assertEqual(read(),result);self.assertEqual(evidence(),before)
+            for field,value in [('level',None),('pbs','wrong'),('title_level',9)]:
+                bad=json.loads(json.dumps(snap));bad['mdLines'][0][field]=value
+                bad['mdlineSha256']=hashlib.sha256(json.dumps({'sha256':bad['sha256'],'mdLines':bad['mdLines']},ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+                with self.assertRaises(runtime.SentenceError):runtime.read_saved_sentences(folder,lambda:bad)
+                self.assertEqual(evidence(),before)
             bad={**snap,'mdLines':[dict(m) for m in snap['mdLines']]};bad['mdLines'][0]['type']='bad'
             with self.assertRaises(runtime.SentenceError):runtime.read_saved_sentences(folder,lambda:bad)
             self.assertEqual(evidence(),before)

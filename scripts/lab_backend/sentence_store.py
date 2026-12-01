@@ -251,7 +251,8 @@ def _types(markdown, line_types):
         _require(isinstance(kind,str) and bool(kind), 'invalid MDLine type')
     return line_types
 
-def _raw_group(digest, number, text, eol, tail, kind, plan):
+def _raw_group(digest, number, text, eol, tail, kind, plan, level):
+    _require(isinstance(level,str) and re.fullmatch(r'>*',level) is not None,'invalid inherited MDLine level')
     cuts = plan['boundaries']
     pieces = split_mdline(text, cuts)
     metadata = _metadata(text, cuts, plan['candidates'], plan['review_state'], plan['adopted_engine'])
@@ -259,14 +260,18 @@ def _raw_group(digest, number, text, eol, tail, kind, plan):
     points = [0, *cuts, end]
     return [dict(zip(COLUMNS, (
         digest, number, _sha(text+eol), i, points[i], points[i+1],
-        piece + (tail if i == len(pieces)-1 else ''), kind, _level(text),
+        piece + (tail if i == len(pieces)-1 else ''), kind, level,
         metadata if i == 0 else None, plan['review_state'] if i == 0 else None,
         plan['adopted_engine'] if i == 0 else None,
     ))) for i,piece in enumerate(pieces)]
 
-def _convert_legacy(markdown, rows, line_types=None):
+def _convert_legacy(markdown, rows, line_types=None, line_levels=None):
     _require(_rebuild_legacy(rows) == markdown, 'legacy sentence table differs from source')
     kinds = _types(markdown, line_types)
+    # Legacy isolated helper callers may supply raw Markdown; published runtime
+    # always supplies authoritative levels from V2, never this fallback.
+    levels = [_level(t) for t,_ in _mdlines(markdown)] if line_levels is None else line_levels
+    _require(isinstance(levels,list) and len(levels)==len(kinds) and all(isinstance(v,str) and re.fullmatch(r'>*',v) for v in levels),'invalid MDLine levels')
     owners = _owners(markdown)
     groups = defaultdict(list)
     for row in rows:
@@ -281,15 +286,15 @@ def _convert_legacy(markdown, rows, line_types=None):
         plan = dict(boundaries=[r['to_utf16'] for r in group[:-1]],
                     candidates=json.loads(first['candidates_json']),
                     review_state=first['review_state'],adopted_engine=first['adopted_engine'])
-        result.extend(_raw_group(digest, number,text,eol,tail,kinds[number-1],plan))
+        result.extend(_raw_group(digest, number,text,eol,tail,kinds[number-1],plan,levels[number-1]))
     for number, group in groups.items():
         if number not in owners:
             _require(group[0]['adopted_engine'] is None and len(group)==1, 'cannot fold reviewed blank MDLine')
     return result
 
-def build_sentence_rows(markdown, plans, line_types=None):
+def build_sentence_rows(markdown, plans, line_types=None, line_levels=None):
     """RAW is the only stored source text. Blank runs belong to their owner."""
-    return _convert_legacy(markdown,_build_legacy_rows(markdown,plans),line_types)
+    return _convert_legacy(markdown,_build_legacy_rows(markdown,plans),line_types,line_levels)
 
 def rebuild_markdown(rows):
     """Validate complete RAW coverage and candidate boundaries without upstream reads."""
@@ -315,7 +320,7 @@ def rebuild_markdown(rows):
         _require(isinstance(kind,str) and bool(kind), 'invalid MDLine type')
         plan=dict(boundaries=[r['to_utf16'] for r in group[:-1]],candidates=json.loads(first['candidates_json']),
                   review_state=first['review_state'],adopted_engine=first['adopted_engine'])
-        expected=_raw_group(digest,number,text,eol,tail,kind,plan)
+        expected=_raw_group(digest,number,text,eol,tail,kind,plan,first['level'])
         _require(group==expected,'RAW ranges, metadata, inherited attributes or digest mismatch')
     return markdown
 
@@ -468,7 +473,7 @@ class SentenceStore:
             db.rollback()
             raise
 
-    def save_choices(self, markdown, changes, *, verify_source=None, line_types=None):
+    def save_choices(self, markdown, changes, *, verify_source=None, line_types=None, line_levels=None):
         """One idle batch. Validate all lines before replacing any; no SQL history."""
         _require(isinstance(changes, list) and 0 < len(changes) <= 4096, 'invalid batch size')
         db = self._db
@@ -483,6 +488,8 @@ class SentenceStore:
             if line_types is not None:
                 kinds=_types(markdown,line_types)
                 _require(all(r['type']==kinds[r['source_line']-1] for r in original), 'stale MDLine types; reopen workspace')
+            if line_levels is not None:
+                _require(len(line_levels)==len(list(_mdlines(markdown))) and all(r['level']==line_levels[r['source_line']-1] for r in original),'stale MDLine levels; reopen workspace')
             owners = _owners(markdown)
             groups = defaultdict(list)
             for row in original:
@@ -517,7 +524,7 @@ class SentenceStore:
                 cuts = [] if after is None else candidates[after]['boundaries']
                 state = 'disputed' if after is None else 'adopted'
                 replacements[number] = _raw_group(first['source_document_hash'],number,text,eol,tail,first['type'],
-                    dict(boundaries=cuts,candidates=candidates,review_state=state,adopted_engine=after))
+                    dict(boundaries=cuts,candidates=candidates,review_state=state,adopted_engine=after),first['level'])
                 writes.append(number)
             expected = [row for number,group in groups.items()
                         for row in replacements.get(number, group)]
