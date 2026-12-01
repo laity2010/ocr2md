@@ -112,3 +112,9 @@
   border:1px solid #729386;border-radius:6px;background:#344a40;color:#e5e7eb;
   font:inherit;cursor:pointer}
 #frame-access-open:disabled{opacity:.55;cursor:wait}
+
+/* Standalone SQL browser: the existing review Dockview is not reconfigured. */
+#sql-workspace{display:flex;flex-direction:column;flex:1 1 0;width:100%;height:100%;min-height:0;min-width:0}
+#sql-workspace[hidden]{display:none!important}
+#sql-workspace>.ocr-source-file-toolbar{flex:none;min-height:34px}
+#sql-workspace>.ocr-outline-grid{flex:1 1 0;min-height:0;min-width:0}

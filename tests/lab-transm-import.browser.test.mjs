@@ -86,6 +86,46 @@ try{
      await page.waitForFunction(path=>document.querySelector('[aria-label="当前资料目录"]')?.value===path,path);
    }
    async function bind(path,status){await adopt(path);await waitStatus(status);assert.equal(probes.at(-1),path);}
+   async function checkSql(){
+     const sql=page.locator('#sql-workspace');
+     const before=requests.length,loadCount=loads.length;
+     const oldDoc=await workspace.locator('#editor .cm-content').evaluate(el=>el.cmTile.root.view.state.doc.toString());
+     await chooseNav(workspace,'sql');await waitStatus('✓ 浏览 SQL · transm · 3 条');await sql.waitFor({state:'visible'});
+     assert.equal(await workspace.isVisible(),false);assert.equal(await nav(sql).inputValue(),'sql');
+     assert.equal(await sql.locator('.ag-root-wrapper').count(),1);assert.equal(requests.length,before);
+     assert.equal(loads.length,loadCount+1);
+     const rows=sql.locator('.ag-row[role="row"]');
+     await page.waitForFunction(()=>document.querySelectorAll('#sql-workspace .ag-row[role="row"]').length===3);
+     const aiCells=()=>rows.locator('[col-id="AI_ID"]').allTextContents();
+     assert.deepEqual((await aiCells()).sort(),['gpt','gpt','muse'].sort());
+     const keys=await rows.evaluateAll(nodes=>nodes.map(n=>JSON.parse(n.getAttribute('row-id').replaceAll('&quot;','"'))));
+     assert.deepEqual(keys.map(k=>k[2]).sort(),['d'.repeat(64),'d'.repeat(64),'f'.repeat(64)]);
+     assert.equal(new Set(keys.map(k=>JSON.stringify(k))).size,3);
+     assert.equal(await sql.locator('.ag-header-cell[col-id="adopted_corrected"]').count(),1);
+     assert.equal(await sql.locator('.ag-header-cell[col-id="adopted_translated"]').count(),1);
+
+     // Real native AG filter; the shared V1 component owns its popup/model.
+     const header=sql.locator('.ag-header-cell[col-id="AI_ID"]');
+     await header.locator('.ag-header-cell-filter-button').click();
+     const popup=page.locator('.ocr-enum-filter:visible');
+     await popup.waitFor();
+     await popup.getByRole('checkbox',{name:'all',exact:true}).uncheck();
+     await popup.getByRole('checkbox',{name:'gpt',exact:true}).check();
+     await page.waitForFunction(()=>document.querySelectorAll('#sql-workspace .ag-row[role="row"]').length===2);
+     assert.deepEqual(await aiCells(),['gpt','gpt']);
+     await popup.getByRole('checkbox',{name:'muse',exact:true}).check();
+     await page.waitForFunction(()=>document.querySelectorAll('#sql-workspace .ag-row[role="row"]').length===3);
+     await popup.getByRole('checkbox',{name:'all',exact:true}).uncheck();
+     await page.waitForFunction(()=>document.querySelectorAll('#sql-workspace .ag-row[role="row"]').length===0);
+     await popup.getByRole('checkbox',{name:'all',exact:true}).check();
+     await page.keyboard.press('Escape');await waitStatus('浏览 SQL');
+     // Sorting and filtering do not write. Return via the same navigation.
+     await header.locator('.ag-header-cell-text').click();
+     await chooseNav(sql,'transm');await waitStatus('✓ 翻译表 · 3 条');
+     assert.equal(await sql.isVisible(),false);assert.equal(await sql.locator('.ag-root-wrapper').count(),0);
+     assert.equal(await workspace.locator('#editor .cm-content').evaluate(el=>el.cmTile.root.view.state.doc.toString()),oldDoc);
+     assert.equal(requests.length,before);
+   }
    async function checkRows(three=false){
      const count=three?4:3,ids=three?['gemini','gpt','muse']:['gpt','muse'];
      await waitStatus('✓ 翻译表 · '+count+' 条');
@@ -240,7 +280,7 @@ try{
    await modal.getByLabel('导入方式').selectOption('incremental');await info('预检完成');
    await button('增量导入').click();await info('导入完成');await button('关闭').click();
    await option(settings).waitFor({state:'attached'});
-   await chooseNav(settings,'transm');await checkRows();
+   await chooseNav(settings,'transm');await checkRows();await checkSql();
    await openTransm(workspace);await info('没有需要写入');assert(await button('增量导入').isDisabled());
    // Even with byte-identical answers and no saved marks, full init clears
    // the current CM6 undo history, despite unchanged server revision.

@@ -97,3 +97,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07E9 · MD 预览本地媒体
 
 校译州的 Markdown renderer 保留原始相对链接，预览层在 DOMPurify 清理后、进入实际 DOM 前，以当前 F02 已授权资料目录为上下文，映射合法 media/<24位小写十六进制>.(jpg|jpeg|png|gif|webp) 到审阅州公开只读 GET /labs/lab-ocr-v2/api/mineru-base/media-file?workspace=...&path=...。复用现有 Frame Cookie 与 V2 媒体字节服务，不新增后端、不访问其他州私有表、不下载或改写媒体。其他图片 URL 沿用原 renderer；本航点不新增远端 CDN 缓存查询。缓存相同文本时也核对资料目录，解绑/换目录清空旧预览，不将旧目录图片带入新目录。源码、RAW、SQL、采用与预览筛选/定位不变：「全部」未勾选时仅渲染可见争议行。测试：transm-media-url.test.mjs、lab-transm-media.browser.test.mjs 双浏览器实际图片解码、标准 Markdown 与 HTML 图片、相对路径未改写、过滤/定位/目录隔离、无业务写入；复用 V2 已有 test_v2_media.py 只读媒体端口测试。
+
+## WP07F1 · 浏览 SQL
+
+既有 transm 导航组在 GET transm/load 确认可加载时同时显示「翻译表」与「浏览 SQL」；组标题仍为原导入弹窗。浏览 SQL 独立全幅只读 AG Grid，不向既有校正 Dockview 增加窗。进入时重新 GET 同一已授权核验快照，使用全部当前及旧指纹记录，一行对应联合主键（source_line、sentence_index、fingerprint、AI_ID、target_language）；11 个物理字段完整展示（旧表两个虚拟0标记沿用 load 契约），另有派生「状态」。采用原 transm AG 主题及与 V1 字节相同的 EnumCheckboxFilter，AI_ID、两类采用、目标语言和状态为原生复选列；表格只读、支持排序/调列宽及水平滚动。未保存采用时阻止进入浏览并提示保存，不由浏览触发写入；返回翻译表复用原 CM6 会话恢复逻辑。退出销毁 AG，切目录/授权失败清除旧数据，导入成功在当前浏览视图刷新数据。无新后端、SQL表或写入；默认恢复仍为翻译表。定向测试 transm-sql-grid.test.mjs 与 lab-transm-import.browser.test.mjs 双浏览器实际导航、原生筛选、旧指纹行、返回工作台及无写入。
