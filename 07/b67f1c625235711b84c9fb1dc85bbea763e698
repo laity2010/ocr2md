@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"e20bdcb8892848a99d83795e3e1717d4","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"07b67f1c625235711b84c9fb1dc85bbea763e698","event":"START","utc":"2026-12-01T13:00:05.240456+00:00","wp":"WP09A","goal":"V2源码工具栏复用CM6原生查找替换；保留逻辑块事务门禁、历史、保存与布局","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"e20bdcb8892848a99d83795e3e1717d4","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"07b67f1c625235711b84c9fb1dc85bbea763e698","event":"RUN_START","utc":"2026-12-01T13:01:37.197183+00:00","phase":"wp09a-build","step":"875b6c8d7e1e4e4dbd74d591c27181c1"}
