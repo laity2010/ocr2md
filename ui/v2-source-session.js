@@ -3,6 +3,7 @@
 import {EditorState,StateField,StateEffect,Transaction,ChangeSet} from '@codemirror/state';
 import {EditorView,Decoration} from '@codemirror/view';
 import {basicSetup} from 'codemirror';
+import {search,openSearchPanel,closeSearchPanel,searchPanelOpen} from '@codemirror/search';
 import {undo,redo,undoDepth,redoDepth,invertedEffects,isolateHistory} from '@codemirror/commands';
 import {markdown,markdownLanguage} from '@codemirror/lang-markdown';
 import {syntaxHighlighting} from '@codemirror/language';
@@ -101,10 +102,26 @@ export function mountV2Source(host){
   host.classList.toggle('ocr-ios-native-selection',native);
   const undoButton=host.closest('.ocr-source-pane')?.querySelector('button#undo');
   const redoButton=host.closest('.ocr-source-pane')?.querySelector('button#redo');
+  // V2-only toolbar adapter; the shared Frame retains its original layout.
+  const searchButton=document.createElement('button');
+  searchButton.type='button';searchButton.id='v2-source-search';
+  searchButton.textContent='⌕';searchButton.disabled=true;
+  searchButton.setAttribute('aria-label','查找与替换');
+  searchButton.setAttribute('aria-pressed','false');
+  searchButton.title='查找与替换（⌘F / Ctrl+F）';
+  undoButton?.before(searchButton);
+  const toggleSearch=()=>{
+    if(!loaded)return;
+    if(searchPanelOpen(editor.state))closeSearchPanel(editor);
+    else openSearchPanel(editor);
+    refresh();
+  };
   const emit=kind=>document.dispatchEvent(new CustomEvent('v2-cm-session',{detail:{
     book,loaded,dirty,blocks:blocks.length,undo:undoDepth(editor.state),redo:redoDepth(editor.state),kind,
   }}));
   const refresh=()=>{
+    searchButton.disabled=!loaded;
+    searchButton.setAttribute('aria-pressed',String(loaded&&searchPanelOpen(editor.state)));
     if(undoButton){undoButton.disabled=!loaded||!undoDepth(editor.state);
       undoButton.title=loaded?'撤销内存修改':'没有绑定文档';}
     if(redoButton){redoButton.disabled=!loaded||!redoDepth(editor.state);
@@ -170,6 +187,13 @@ export function mountV2Source(host){
   const base=native?nativeIOSBasicSetup:basicSetup;
   const extensions=[
     lineGutter.extension,...base.slice(1),
+    search({top:true}),
+    EditorState.phrases.of({
+      'Find':'查找','Replace':'替换','next':'下一个','previous':'上一个',
+      'all':'全选','match case':'区分大小写','regexp':'正则','by word':'整词',
+      'replace':'替换','replace all':'全部替换','close':'关闭搜索',
+      'No matches':'无匹配','replaced $ matches':'已替换 $ 处',
+    }),
     EditorView.domEventHandlers({paste(event,view){
       const item=[...(event.clipboardData?.items||[])].find(x=>x.kind==='file'&&x.type.startsWith('image/'));
       if(!item)return false;
@@ -264,6 +288,8 @@ export function mountV2Source(host){
       if(!plan||plan.source!==tr.newDoc.toString())return null;
       return {effects:structureEffect.of(plan.blocks)};
     }),
+    EditorState.transactionExtender.of(tr=>
+      tr.docChanged&&tr.isUserEvent('input.replace')?{annotations:isolateHistory.of('full')}:null),
     EditorState.changeFilter.of(tr=>{
       if(!loaded||ownedLF||!tr.docChanged||tr.effects.some(e=>
         e.is(dragEffect)||e.is(blockTextEffect)))return true;
@@ -481,6 +507,7 @@ export function mountV2Source(host){
     if(!dirty)throw Error('表格恢复未进入 CM6 历史');
     return replacement.size;
   };
+  searchButton.addEventListener('click',toggleSearch);
   undoButton?.addEventListener('click',onUndo);
   redoButton?.addEventListener('click',onRedo);
   const setFocused=row=>{
@@ -596,7 +623,7 @@ export function mountV2Source(host){
   });
   host.v2SourcePort=port;
   refresh();
-  return {dispose(){undoButton?.removeEventListener('click',onUndo);
+  return {dispose(){searchButton.removeEventListener('click',toggleSearch);searchButton.remove();undoButton?.removeEventListener('click',onUndo);
     redoButton?.removeEventListener('click',onRedo);lineGutter.dispose();
     delete host.v2SourcePort;editor.destroy();},
     layout:()=>editor.requestMeasure()};

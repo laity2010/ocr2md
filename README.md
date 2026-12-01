@@ -241,3 +241,7 @@ V2 原有 F02 授权的唯一 PDF 接口 GET/HEAD /api/mineru-base/pdf?workspace
 ## WP08B · 多分卷 PDF 物理页映射
 
 基础块 page_index 是卷内原始页码；PDF 物理页为归档分卷累计页数 + 卷内页码，按 source_path/source_sha256 精确绑定，不读取 PBS 的 p 来推算。多分卷仅接受唯一授权 PDF 与 MinerU_<原PDF文件名stem>__<14位时间戳>.json 的相同文件名及严格递增归档顺序，逐卷原始 SHA、连续局部页序及基础块来源必须一致。公开投影携带 sourceVolumes（sourcePath/sourceSha256/pageOffset/pageCount）及每框源页/全局页。PDF.js 核对实际总页数，并在请求多卷覆盖框及原生文本/公式证据时校验真实页面宽高比（允许2%尺寸取整误差）；同名同序契约不是扫描内容逐页认证。无法映射时保留 PDF 原文及正常页码工具栏，禁止覆盖框、公式及原生框内提取，明确仅原文。取消复用 Viewer 的200页固定定位上限，按实际 numPages 校验。现有逻辑PBS可能仍为重复的卷内p，不自动重排，不改基础表、逻辑表、用户数据或WP08A分段读取。
+
+## WP09A · CM6 原生查找与替换
+
+V2 源码窗在 Undo/Redo 前增加查找按钮（仅绑定正文时可用），使用既有 @codemirror/search 的 openSearchPanel/closeSearchPanel，原生面板置顶并中文化，保留原键盘快捷键与匹配高亮。搜索不写盘；替换及全部替换仍走原有 CM6 transactionFilter/changeFilter、真实 LF 所有权、撤销历史及 850ms CAS 保存。每次原生替换作为独立历史操作；跨块不合法替换继续整体拒绝，不另设搜索组件、SQL 写路径、数据表或公共 Frame 修改。

@@ -69,3 +69,15 @@
 .ocr-cm-line-menu button:disabled{color:#8b9690;opacity:.65;cursor:not-allowed;}
 
 .ocr-cm-line-selection-summary{padding:5px 10px;color:#b4bf9d;border-bottom:1px solid #697a6b;white-space:nowrap;}
+
+/* WP09A: native CM6 search panel, scoped to the V2 source pane. */
+#workspace #v2-source-search{font-size:23px;line-height:1;}
+#workspace #v2-source-search[aria-pressed="true"]{background:#516548;color:#fff2c7;}
+#workspace .v2-source-session .cm-panels{background:var(--ob-bg,#2f383e);color:var(--ob-fg,#d3c6aa);border-color:#56645c;}
+#workspace .v2-source-session .cm-search{padding:4px 24px 4px 4px;}
+#workspace .v2-source-session .cm-search .cm-textfield,
+#workspace .v2-source-session .cm-search .cm-button{font:inherit;color:inherit;background:#39484a;border:1px solid #697a6b;border-radius:3px;min-height:28px;}
+#workspace .v2-source-session .cm-search .cm-textfield{max-width:calc(100% - 12px);width:13em;}
+#workspace .v2-source-session .cm-search .cm-button{background-image:none;}
+#workspace .v2-source-session .cm-searchMatch{background:#826d36;color:#fff2c7;}
+#workspace .v2-source-session .cm-searchMatch-selected{background:#bd8a45;color:#202b28;}
