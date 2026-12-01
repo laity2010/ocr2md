@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"cb5bf5a8f5c54b18a9c93c927a298333","branch":"refs/heads/experiment/lab-transm","baseline":"7e31c9b86ebbcfb00ad7b560fe2ed7c485a9be54","event":"START","utc":"2026-12-01T02:11:57.210789+00:00","wp":"WP07E7","goal":"全量初始化即使同答卷也可执行，事务内清零当前指纹及语言的两类人工采用标记，保留历史及上游；重建CM6会话与历史，增量及刷新不清标记；仅明确确认执行才写入","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"cb5bf5a8f5c54b18a9c93c927a298333","branch":"refs/heads/experiment/lab-transm","baseline":"7e31c9b86ebbcfb00ad7b560fe2ed7c485a9be54","event":"RUN_START","utc":"2026-12-01T02:13:43.993308+00:00","phase":"wp07e7-implementation","step":"d5bc453c676d4e64a37fcb5a6438e53d"}
