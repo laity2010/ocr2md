@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"2f24f263efe04a3e93a3e3f96db87a83","branch":"refs/heads/experiment/lab-translation","baseline":"708742f809d4ca63c3702090e51e066d3a317b60","event":"START","utc":"2026-12-01T10:17:22.726153+00:00","wp":"WP07F2D","goal":"验证分句州完整MDLine属性清单与原句身份，待译公开接口原样传递属性摘要；不改Schema、保护策略、任务ID及用户库","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"2f24f263efe04a3e93a3e3f96db87a83","branch":"refs/heads/experiment/lab-translation","baseline":"708742f809d4ca63c3702090e51e066d3a317b60","event":"RUN_START","utc":"2026-12-01T10:18:36.916595+00:00","phase":"wp07f2d-build","step":"006fea3b5c3b4be0a710e9e3aab460f3"}
