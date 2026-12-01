@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"START","utc":"2026-12-01T09:30:40.212642+00:00","wp":"WP07F2A","goal":"联邦COMM新增MDLine属性权威、全链继承、完整性门禁；仅立法，不改运行代码、数据或发布","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"RUN_START","utc":"2026-12-01T09:31:47.604528+00:00","phase":"wp07f2a-legislation","step":"c7059acc97994af39d26b22103f9e1ae"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"415f14550c0a4a8198b57f1a117a57f4","branch":"refs/heads/main","baseline":"ddd6d6f4d0763c5154ae9ee25ae81427584afcf8","event":"RUN_EXIT","utc":"2026-12-01T09:31:59.332744+00:00","phase":"wp07f2a-legislation","step":"c7059acc97994af39d26b22103f9e1ae","exit_code":0}
