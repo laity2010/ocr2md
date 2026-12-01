@@ -84,7 +84,7 @@ class TransmTests(unittest.TestCase):
         a=self.apply(preview=p);self.assertEqual(a['state'],'imported')
         loaded=self.load()
         self.assertEqual(len(loaded['rows']),len(self.index)+1)
-        self.assertEqual(loaded['source_rows'],[{k:r[k] for k in ('source_line','sentence_index','raw','protected','translatable')} for r in self.table['rows']])
+        self.assertEqual(loaded['source_rows'],[{k:r[k] for k in ('source_line','sentence_index','raw','protected','translatable','type','level')} for r in self.table['rows']])
         self.assertEqual(''.join(r['raw'] for r in loaded['source_rows']),'Alpha $x$ words. Another sentence.\nSecond line.\n')
         self.assertEqual(self.upstream(),source)
         self.assertEqual({p.name:p.read_bytes() for p in self.trans.iterdir()},files)
@@ -100,6 +100,23 @@ class TransmTests(unittest.TestCase):
         self.assertEqual(len(self.load()['rows']),len(self.index)*2,'missing answer file never deletes prior results')
         before=self.path.read_bytes();self.assertEqual(self.apply()['inserted'],0);self.assertEqual(self.path.read_bytes(),before)
         self.assertEqual(self.upstream(),source)
+    def test_source_metadata_preserves_upstream_types_and_levels_read_only(self):
+        md='# Heading\n> Caption text.\n>> Table content.\n> Note text.\n'
+        self.snap=snapshot(md,types=['title','table_caption','table_body','table_footnote'])
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('DROP TABLE translation');db.commit()
+        preparation.initialize(self.folder,self.snap['source_document_hash'],self.snap['sentence_sha256'],lambda:self.snap)
+        self.table=preparation.read_saved(self.folder,lambda:self.snap)
+        (self.trans/'sentences.json').write_bytes(runtime.input_bytes(self.table))
+        self.task=json.loads((self.trans/'sentences.json').read_bytes())
+        self.index=transm.source_index(self.table)
+        self.put('gpt');self.apply()
+        before=self.path.read_bytes();loaded=self.load()
+        self.assertEqual([(r['type'],r['level']) for r in loaded['source_rows']],
+                         [('title',''),('table_caption','>'),('table_body','>>'),('table_footnote','>')])
+        self.assertEqual(self.path.read_bytes(),before)
+        self.assertEqual(set(loaded['rows'][0]),set(transm.ALL_FIELDS))
+
     def test_changed_raw_and_mdline_context_keep_history(self):
         self.put('gpt');self.apply()
         old=self.index.copy();old_answer=self.answer('gpt')

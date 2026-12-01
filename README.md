@@ -101,3 +101,7 @@ createComparison.projectFinal(all,adoptions) 与 finalOutput 共用逐句决策�
 ## WP07F1R · 公共组件浏览 SQL
 
 从 71aa7d1f 稳定基线接入 WP07F0 已验收公共 AG 浏览组件，固定 V2 Git ec5ee2942099876ccc30b9a3cc63eb5ee11a8b47 的 ui/shared/ag-table-browser.js（同一 Git blob b4112697f4adb107c7413f2098b82208eb4d1393）。以 Git 版本化源包接入本州，source.json 记录来源与模块及原 CSS/EnumCheckboxFilter 的 SHA256；不直接加载活动兄弟工作树，不改写公共组件，不新建 AG 实现。ui/transm/table-schema.js 只注册 transm 表名、11 个物理字段、联合主键、列显示策略和一个派生旧指纹状态。公共 mountAGTableBrowser、setColumns、setRows 承担实际表浏览。导航在已授权且 load 返回 ready 时显示「浏览 SQL」；独立全幅 AG 模块，原校正布局与默认恢复不变。浏览时重新只读 GET transm/load，含当前和历史记录及持久化采用标记；未保存采用时拒绝浏览并提示保存，不由浏览触发写入。离开销毁网格，旧目录响应不得污染新目录；原 SQL 组导入入口、设置、CM6 采用/历史和所有上游不变。无新 API、数据库表或写路径。直接版本哈希测试与双浏览器真实数据行、原生筛选/排序、只读、待保存保护、标记回读及目录隔离验收。WP07F1 独立 AG 失败归档不作为实现来源。
+
+## WP07F2 · MDLine 属性无损继承
+
+现有 GET transm/load 的 source_rows 从已核验的同一上游 translation 快照原样带回 type、level；客户端只对服务端判定当前指纹的句记录按 source_line/sentence_index 派生 type、level，旧指纹和旧协议无属性时明确显示未知，不以当前行号猜测历史类型。浏览 SQL 在 sentence_index 后显示两列，沿用公共 AG 和原生复选过滤。原文、上游、指纹、现有 11 个物理字段、写入/采用/导入、布局及其他列不变；不执行迁移、初始化或重译。直接 SQLite 夹具、客户端及双浏览器 SQL 浏览验证属性与历史隔离。

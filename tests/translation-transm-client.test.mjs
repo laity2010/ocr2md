@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {requestTransm,loadTransm,saveTransmAdoptions} from '../ui/translation/transm-client.js';
-const source_rows=[{source_line:1,sentence_index:0,raw:'Heding',protected:[],translatable:true}];
+const source_rows=[{source_line:1,sentence_index:0,raw:'Heding',protected:[],translatable:true,type:'table_caption',level:'>'}];
 const taskId='a'.repeat(64),plan='b'.repeat(64),context={path:'/book',taskId};
 const report=(state='preview')=>({schema:'ocr2md-transm/v1',state,mode:'incremental',task_id:taskId,plan_sha256:plan,files:[],inserted:1,updated:0,skipped:0,changed_fingerprint:0,rejected_files:0,reset_adoptions:0,table_exists:true});
 test('WP06A fixed request parameters and plan-bound receipt',async()=>{
@@ -31,6 +31,10 @@ test('read-only existing table, independent AI rows and historical fingerprints'
   return {ok:true,json:async()=>value};
  }});
  assert.deepEqual(loaded.rows.map(x=>[x.AI_ID,x.stale]),[['gpt',false],['muse',false],['gpt',true]]);
+ assert.deepEqual(loaded.rows.map(x=>[x.type,x.level]),[['table_caption','>'],['table_caption','>'],[null,null]]);
+ const legacy=await loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,source_rows:source_rows.map(({type,level,...r})=>r)})})});
+ assert(legacy.rows.every(r=>r.type===null&&r.level===null));
+ await assert.rejects(loadTransm('/book',taskId,{fetcher:async()=>({ok:true,json:async()=>({...value,source_rows:[{...source_rows[0],level:'invalid'}]})})}),/属性/);
  assert.equal(loaded.comparison.text,'Heding');assert.equal(loaded.comparison.candidate('gpt',1),'Heading');
  assert(Object.isFrozen(loaded.rows)&&Object.isFrozen(loaded.rows[0]));
  for(const v of [{...value,task_id:'c'.repeat(64)},{...value,rows:[r,r]},{...value,state:'missing'}])

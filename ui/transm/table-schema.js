@@ -9,6 +9,8 @@ export const transmTable=Object.freeze({
  columns:[
   {field:'source_line',pinned:'left',width:116},
   {field:'sentence_index',width:145},
+  {field:'type',width:150,valueGetter:({data})=>data?.type??'未知',...filter},
+  {field:'level',width:90,valueGetter:({data})=>data?.level??'未知',...filter},
   {field:'AI_ID',width:110,...filter},
   {field:'adopted_corrected',width:175,...filter},
   {field:'adopted_translated',width:180,...filter},
