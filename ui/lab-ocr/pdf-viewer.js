@@ -995,8 +995,11 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     if(pdf)count.textContent='/ '+pdf.numPages;
     readyControls();
   };
+  const isV2=pdfUrlPrefix==='/labs/lab-ocr-v2/api/mineru-base/pdf?';
+  const measurable=()=>scroller.clientWidth>=80&&scroller.clientHeight>=50;
   bus.on('pagesinit',()=>{
-    viewer.currentScaleValue='page-width';viewer.update();updatePage();observePages();showOverlayPages();
+    if(!isV2||measurable()){viewer.currentScaleValue='page-width';viewer.update();}
+    updatePage();observePages();showOverlayPages();
     notifyPage();
   });
   bus.on('pagechanging',()=>{updatePage();showOverlayPages();notifyPage();
@@ -1019,9 +1022,9 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
   });
   // Moving between split and single-pane layouts changes available width.
   // Preserve the chosen zoom mode instead of reloading the PDF.
-  let lastWidth=0,resizeFrame=0;
+  let lastWidth=0,lastHeight=0,resizeFrame=0;
   const relayout=()=>{
-    if(disposed||!ready)return;
+    if(disposed||(!ready&&!(isV2&&pdf&&resolvePaint)))return;
     // V2's Frame Dockview can momentarily collapse the PDF pane to 0px.
     // Guard ONLY the PDF.js fit preset; do not alter V1 multi-lane labels.
     if(pdfUrlPrefix!=='/labs/lab-ocr/api/ocr/pdf?'&&
@@ -1034,10 +1037,13 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
       const ratio=Math.max(.15,(scroller.clientWidth-184)/Math.max(1,scroller.clientWidth));
       viewer.currentScaleValue=String(Number((full*ratio).toFixed(5)));
     }else viewer.update();
+    if(isV2&&!ready)viewer.update();
   };
   const resizeObserver=new ResizeObserver(()=>{
-    const width=scroller.clientWidth;
-    if(width&&width!==lastWidth){
+    const width=scroller.clientWidth,height=scroller.clientHeight;
+    const changed=width!==lastWidth||isV2&&height!==lastHeight;
+    if(isV2){lastWidth=width;lastHeight=height;}
+    if(width&&changed){
       lastWidth=width;
       // PDF.js scale changes layout. Never perform them synchronously inside
       // ResizeObserver delivery, which can loop on iPad when Dockview moves

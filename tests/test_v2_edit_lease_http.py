@@ -97,7 +97,7 @@ def serve_fixture():
         port=server.server_port
         common.ALLOWED_ORIGINS={f'http://127.0.0.1:{port}',f'http://localhost:{port}'}
         # Isolated fixture auth only: each real browser has an independent cookie.
-        print(json.dumps({'port':port,'folder':str(folder)}),flush=True)
+        print(json.dumps({'port':port,'folder':str(folder),'pageSizes':base.existing_pdf_map(folder)['pageSizes']}),flush=True)
         server.serve_forever()
 
 if __name__=='__main__':

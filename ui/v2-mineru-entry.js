@@ -1238,7 +1238,17 @@ async function ensureBase(path,{startup=false}={}){
       void (async()=>{
         try{
           let projection=null,reason='';
-          try{projection=await request('pdf-map',path);}catch(error){reason=error.message;}
+          // Retry only transient read transport errors; never retry a failed
+          // authorization, invalid schema or mismatched source as if valid.
+          for(let attempt=0;attempt<3;attempt++){
+            if(persistedDirectory()!==path||sourceForNotes()?.getWorkspace()!==path)return;
+            try{projection=await request('pdf-map',path,{timeout:15000});reason='';break;}
+            catch(error){
+              reason=error.message;
+              if(!(error instanceof TypeError||error.name==='AbortError'||[502,503,504].includes(error.status))||attempt===2)break;
+              await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
+            }
+          }
           if(persistedDirectory()!==path)return;
           latexEvidence=[];
           const loaded=await pdfPort.load(path,projection,reason);

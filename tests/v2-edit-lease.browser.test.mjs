@@ -3,12 +3,17 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {chromium,webkit} from 'playwright';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {makePDF} from './v2-pdf-fixture.mjs';
+const pdfRegression=process.env.WP09C2P==='1';
 for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
  const proc=spawn('python3',['tests/test_v2_edit_lease_http.py','--serve'],{stdio:['ignore','pipe','inherit']});
  const lines=createInterface({input:proc.stdout});
  let browser;
  try{
   const cfg=await new Promise((resolve,reject)=>{lines.once('line',line=>{try{resolve(JSON.parse(line));}catch(e){reject(e);}});proc.once('exit',code=>reject(Error('fixture exit '+code)));});
+  if(pdfRegression)writeFileSync(join(cfg.folder,'lease-test.pdf'),makePDF(cfg.pageSizes));
   browser=await engine.launch({headless:true});
   const openMode=async page=>{
    if(await page.locator('#workspace').isVisible()){
@@ -49,14 +54,41 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    }})),cfg.folder);
    if(!exclusive)await page.addInitScript(()=>sessionStorage.setItem('ocr2md.v2.open-exclusive','false'));
    await page.route('https://cdn-mineru.openxlab.org.cn/**',r=>r.abort());
+   let resumePDF,markRequested,pdfRequested,mapReads=0;
+   if(pdfRegression){
+    const blocked=new Promise(resolve=>resumePDF=resolve);
+    pdfRequested=new Promise(resolve=>markRequested=resolve);
+    page.on('request',r=>{if(r.url().includes('/api/mineru-base/pdf-map?'))mapReads++;});
+    await page.route('**/api/mineru-base/pdf-map?**',r=>r.abort(),{times:1});
+    await page.route('**/api/mineru-base/pdf?**',async route=>{
+      markRequested();await blocked;await route.continue();
+    },{times:1});
+   }
    await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
    await page.waitForFunction(()=>document.querySelector('#workspace #editor')?.v2SourcePort?.getState().loaded,null,{timeout:40000});
    if(!await page.locator('#workspace').isVisible()){
     await page.locator('#settings-workspace .ocr-source-file-select').evaluate(el=>{el.value='sql:logical_block';el.dispatchEvent(new Event('change',{bubbles:true}));});
    }
+   if(pdfRegression)await Promise.race([pdfRequested,page.waitForTimeout(30000).then(()=>{throw Error('PDF 请求未到达');})]);
    const check=await openMode(page);
+   if(pdfRegression){
+    resumePDF();
+    await page.waitForFunction(()=>document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getV1Preview()?.getPageCount()>0,null,{timeout:30000});
+    assert.equal(await page.locator('#workspace').isVisible(),false);
+    await page.waitForTimeout(200);
+   }
    assert.equal(await check.isChecked(),await page.locator('#workspace #editor').evaluate(el=>!el.v2SourcePort.getState().readOnly));
    await backToBook(page);
+   if(pdfRegression){
+    const sel='#workspace .ocr-preview-pdf-host';
+    try{await page.waitForFunction(sel=>document.querySelector(sel)?.v2PDFPort?.getState().loaded,sel,{timeout:30000});}
+    catch(error){console.log('WP09C2P_DIAG',name,host,await page.evaluate(sel=>({state:document.querySelector(sel)?.v2PDFPort?.getState(),status:document.querySelector('#status')?.textContent}),sel));throw error;}
+    const pdf=await page.evaluate(sel=>document.querySelector(sel).v2PDFPort.getState(),sel);
+    assert.equal(pdf.pageCount,cfg.pageSizes.length);
+    assert.equal(pdf.mappingReady,true,JSON.stringify(pdf));
+    assert(mapReads>=2,'first failed map request must be retried');
+    console.log('WP09C2P2_FIRST_PAINT_PASS',name,host,exclusive,pdf.pageCount,pdf.mappedCount,mapReads);
+   }
    return page;
   };
   const reader=await boot('localhost',false);
