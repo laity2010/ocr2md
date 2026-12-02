@@ -1126,8 +1126,21 @@ async function ensureBase(path,{startup=false}={}){
     const sourceBefore=sourceForNotes();
     if(sourceBefore?.getWorkspace()&&sourceBefore.getWorkspace()!==path&&(sourceBefore.getState().dirty||saving))throw Error('当前正文尚未保存，禁止切换工作目录');
     if(leaseState().workspace&&leaseState().workspace!==path){leaseTransition=true;syncLeaseUI();await releaseLease().catch(()=>{});}
-    let state=await request('state',path);
-    const openAtStartup=startup&&state.exists&&state.tables?.some(t=>t.name==='logical_block');
+    let state,legacyRecovery=false;
+    try{state=await request('state',path);}
+    catch(error){
+      // Retain the original authorized retired-schema import path, but
+      // never let a 409 bypass the existing-document lease or SQL guards.
+      if(error.status!==409||sourceBefore?.getWorkspace()===path||sourceBefore?.getState().dirty)throw error;
+      leaseTransition=true;syncLeaseUI();
+      if(!await acquireLease(path))throw Error('旧库由另一会话持有编辑权，禁止导入');
+      try{
+        const result=await request('import',path,{method:'POST'});
+        if(result.replaced)await releaseLease().catch(()=>{});
+        state=await request('state',path);legacyRecovery=true;
+      }catch(importError){await releaseLease().catch(()=>{});throw importError;}
+    }
+    const openAtStartup=startup&&!legacyRecovery&&state.exists&&state.tables?.some(t=>t.name==='logical_block');
     if(!state.exists){
       report('正在从 MinerUJSON 重建两表 V2 SQLite（仅覆盖同名数据库）…');
       await request('import',path,{method:'POST'});

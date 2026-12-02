@@ -65,8 +65,26 @@ try{
      return {...r,startUtf16,endUtf16:fresh.length};
    });
    const ownedSnapshot={schema:'v2-logical-md/v3',markdown:fresh,rowCount:224,segments:ownedSegments};
+   let leaseOwner=null;const fixtureToken='L'.repeat(43);let leaseGrants=0;
    await page.route('**/labs/lab-ocr-v2/api/mineru-base/**',route=>{
     const request=route.request();const op=new URL(request.url()).pathname.split('/').at(-1);
+    const h=request.headers(),session=h['x-ocr2md-edit-session'],token=h['x-ocr2md-edit-token'];
+    const leaseReply=(status,data)=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(data)});
+    if(op==='edit-acquire'){
+      assert(session?.length>=16);assert.equal(request.postDataJSON().workspace,books);
+      if(leaseOwner)return leaseReply(409,{reason:'lease_busy',error:'fixture busy'});
+      leaseOwner=session;leaseGrants++;return leaseReply(200,{token:fixtureToken,remainingMs:90000});
+    }
+    if(op==='edit-renew'||op==='edit-release'){
+      if(!leaseOwner||leaseOwner!==session||token!==fixtureToken)return leaseReply(409,{reason:'lease_lost',error:'fixture lost'});
+      if(op==='edit-release'){leaseOwner=null;return leaseReply(200,{held:false,remainingMs:0});}
+      return leaseReply(200,{held:true,remainingMs:90000});
+    }
+    if(request.method()==='POST'){
+      assert.equal(session,leaseOwner,'existing SQL mutation requires the lease owner');
+      assert.equal(token,fixtureToken,'existing SQL mutation requires token');
+    }
+
     if(op==='md-commit'){
       mdCommitPosts++;
       const req=request.postDataJSON();
@@ -95,8 +113,8 @@ try{
     if(op==='import'){
       postCount++;assert.equal(request.postDataJSON().confirm,'import-mineru-base');
       const created=exists==='retired-v2',backfilled=!created&&!logicalReady;
-      exists=true;logicalReady=true;
-      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({created,
+      exists=true;logicalReady=true;if(created)leaseOwner=null;
+      return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({created,replaced:created,
         backfilled,blockCount:539,logicalCount:224,sourceCount:1,dbFile:'ocr2md.v2.sqlite'})});
     }
     if(op==='markdown'){
@@ -134,6 +152,7 @@ try{
 
    await page.waitForFunction(()=>document.querySelector('#settings-workspace .ocr-source-file-select option[value="sql:mineru-base"]')!==null,null,{timeout:12000});
    assert.equal(postCount,1,'auto-import once after verified workspace');
+   assert.equal(leaseGrants,2,'retired DB import requires a lease and new DB identity requires a new lease');
    assert.equal(probeCount>=1,true);
    assert.equal(await page.locator('#settings-workspace').isVisible(),true);
    const names=await page.locator('#settings-workspace .ocr-source-file-select optgroup').evaluateAll(groups=>groups.map(x=>x.label));
@@ -796,6 +815,8 @@ try{
    // Simulate a previously-created WP00 SQLite with an empty logical table:
    // the next verified reopen automatically backfills through the SAME import
    // endpoint. The user must not click a separate initializer.
+   await page.locator('#v2-edit-right').click();
+   await page.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false'&&!document.querySelector('#v2-edit-right').disabled);
    logicalReady=false;
    await page.reload({waitUntil:'domcontentloaded'});
    try{
