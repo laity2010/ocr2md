@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"132fcb64d2de40499bc6fe4d3ac3b615","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ad231fc4073a90f7c742571396a96c3f37959746","event":"START","utc":"2026-12-02T02:56:01.296314+00:00","wp":"WP09B4R","goal":"从已验收B3 c42ffb9f 独立恢复兼容：先取得租约再运行原有安全旧库导入，保留B4已验证回执核对与HTTP契约；不自动覆盖非空未知库，适配原发布门禁","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"132fcb64d2de40499bc6fe4d3ac3b615","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ad231fc4073a90f7c742571396a96c3f37959746","event":"RUN_START","utc":"2026-12-02T02:57:24.250454+00:00","phase":"wp09b4r-recover","step":"a69d4764bc1d4713962dcd85fa1ea9a7"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"132fcb64d2de40499bc6fe4d3ac3b615","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"ad231fc4073a90f7c742571396a96c3f37959746","event":"RUN_EXIT","utc":"2026-12-02T02:57:32.802238+00:00","phase":"wp09b4r-recover","step":"a69d4764bc1d4713962dcd85fa1ea9a7","exit_code":0}
