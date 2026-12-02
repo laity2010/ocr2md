@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"e0a8f45ec86b4a09ab93a788c3f3f2b6","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"7a42309e8e1ec8d2592f983df66f238aac483726","event":"START","utc":"2026-12-02T03:19:58.960578+00:00","wp":"WP09C","goal":"独占SQL控制移至全局设置资料目录，checkbox勾选申请/取消保存释放；V2局部适配，保留Frame原组件、CAS及后端租约，无数据库变更","retrospective":false}
