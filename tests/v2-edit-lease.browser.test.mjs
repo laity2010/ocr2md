@@ -98,6 +98,35 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   const state=p=>p.locator('#workspace #editor').evaluate(el=>({state:el.v2SourcePort.getState(),text:el.v2SourcePort.getMarkdown(),readOnly:el.v2SourcePort.getEditorView().state.readOnly}));
   const edit=(p,text)=>p.locator('#workspace #editor').evaluate((el,text)=>el.v2SourcePort.getEditorView().dispatch({changes:{from:0,insert:text},userEvent:'input.type'}),text);
   assert.equal((await state(a)).readOnly,false);assert.equal((await state(b)).readOnly,true);
+  if(process.env.WP09D1==='1'){
+   const initial=(await state(a)).text;
+   const probe=r=>r.url().includes('/api/mineru-base/revision?')&&r.ok();
+   let reads=0;const count=r=>{if(r.url().includes('/api/mineru-base/markdown?'))reads++;};
+   b.on('request',count);
+   const same=b.waitForResponse(probe);
+   await b.evaluate(()=>window.dispatchEvent(new Event('focus')));await same;
+   await b.waitForTimeout(300);assert.equal(reads,0,'unchanged revision must not fetch Markdown');
+   if(pdfRegression)await b.evaluate(()=>window.__syncPDF=document.querySelector('#workspace .ocr-preview-pdf-host').v2PDFPort.getV1Preview());
+   const route='**/api/mineru-base/revision?**';
+   await b.route(route,r=>r.abort());
+   await edit(a,'SYNC ');const first='SYNC '+initial;
+   await a.waitForFunction(t=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===t&&!p.getState().dirty;},first,{timeout:30000});
+   const failed=b.waitForEvent('requestfailed',{predicate:r=>r.url().includes('/api/mineru-base/revision?')});
+   await b.evaluate(()=>window.dispatchEvent(new Event('focus')));await failed;
+   assert.equal((await state(b)).text,initial);assert.equal(reads,0);
+   await b.unroute(route);
+   await b.evaluate(()=>window.dispatchEvent(new Event('online')));
+   await b.waitForFunction(t=>document.querySelector('#workspace #editor').v2SourcePort.getMarkdown()===t,first,{timeout:20000});
+   assert.equal((await state(b)).readOnly,true);
+   if(pdfRegression)assert.equal(await b.evaluate(()=>document.querySelector('#workspace .ocr-preview-pdf-host').v2PDFPort.getV1Preview()===window.__syncPDF),true);
+   await edit(a,'POLL ');const second='POLL '+first;
+   await a.waitForFunction(t=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===t&&!p.getState().dirty;},second,{timeout:30000});
+   // No focus or reload: foreground version polling must catch the commit.
+   await b.waitForFunction(t=>document.querySelector('#workspace #editor').v2SourcePort.getMarkdown()===t,second,{timeout:20000});
+   assert.equal((await state(b)).state.dirty,false);assert.equal((await state(b)).readOnly,true);
+   assert(reads>=2);b.off('request',count);
+   console.log('WP09D1_SYNC_PASS',name,'unchanged probe no Markdown; failed probe preserved local; online and periodic remote sync; no PDF replacement');
+  }
   const original=(await state(a)).text;assert.equal((await state(b)).text,original);
   await edit(b,'BLOCKED ');assert.equal((await state(b)).text,original);
   // Settings reentry still verifies directory access but never reloads
@@ -221,6 +250,12 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    const conflict=await loseWithDraft(a,'LOCAL ');
    await clickRight(b);await waitHeld(b,true);assert.equal((await state(b)).text,draft);
    await edit(b,'REMOTE ');const remote='REMOTE '+draft;await waitSaved(b,remote);
+   if(process.env.WP09D1==='1'){
+    await a.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await a.waitForTimeout(5500);
+    assert.equal((await state(a)).text,conflict);assert.equal((await state(a)).state.dirty,true);
+    console.log('WP09D1_DIRTY_GUARD_PASS',name);
+   }
    await clickRight(b);await waitHeld(b,false);
    await clickRight(a);
    await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false'&&!document.querySelector('#v2-edit-right').disabled,null,{timeout:20000});

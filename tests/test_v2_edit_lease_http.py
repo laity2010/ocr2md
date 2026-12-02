@@ -50,6 +50,24 @@ class LeaseHTTPTests(unittest.TestCase):
         self.assertEqual(self.get('md-commit',token=t,payload=payload)[1]['reason'],'lease_lost')
         self.assertEqual(self.get('edit-release',session=B,token=b['token'],origin=WAN)[0],200)
         self.assertEqual(load(f)[0].markdown_text,after)
+    def test_revision_is_read_only_and_matches_snapshot(self):
+        f=self.folder;db=f/base.DB_NAME;before=db.read_bytes()
+        self.assertEqual(self.get('revision',method='GET',cookie='bad')[0],403)
+        self.assertEqual(self.get('revision')[0],405)
+        code,initial=self.get('revision',method='GET');self.assertEqual(code,200)
+        self.assertEqual(set(initial),{'revision'})
+        self.assertRegex(initial['revision'],r'^[0-9a-f]{64}$')
+        self.assertEqual(self.get('markdown',method='GET')[1]['revision'],initial['revision'])
+        self.assertEqual(self.get('revision',method='GET',origin=WAN,session=B)[1],initial)
+        self.assertEqual(db.read_bytes(),before)
+        code,grant=self.get('edit-acquire');self.assertEqual(code,200);token=grant['token']
+        row=load(f)[0]
+        changes=[{'logicalId':row.logical_id,'before':row.markdown_text,'after':'REVISION '+row.markdown_text}]
+        self.assertEqual(self.get('md-commit',token=token,payload={'confirm':'commit-v2-owned-md','expectedStructure':structure(f),'changes':changes})[0],200)
+        latest=self.get('revision',method='GET',origin=WAN,session=B)[1]
+        self.assertNotEqual(latest,initial)
+        self.assertEqual(self.get('markdown',method='GET')[1]['revision'],latest['revision'])
+        self.assertEqual(self.get('edit-release',token=token)[0],200)
     def test_missing_db_only_first_creation(self):
         f=self.folder
         (f/base.DB_NAME).unlink()

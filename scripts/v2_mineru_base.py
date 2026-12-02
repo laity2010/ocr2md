@@ -399,8 +399,20 @@ def existing_state(folder:Path,offset=0,table='mineru_base'):
             'rowCount':chosen['rowCount'],'columns':chosen['columns'],'rows':chosen['rows']}
 
 
-def existing_markdown(folder:Path):
-    """WP03 read-only Markdown and position manifest from current logical rows."""
+def logical_revision(schema, rows):
+    # Content-derived, no timestamp assumptions, no new table or disk write.
+    # Both the probe and full snapshot use the same SQLite read transaction.
+    digest=hashlib.sha256(schema.encode('utf-8')+b'\n')
+    count=0
+    for row in rows:
+        digest.update(compact(tuple(row)).encode('utf-8')+b'\n')
+        count+=1
+    if not count:raise BaseError(409,'逻辑表尚未初始化，请重新打开已保存的工作目录')
+    return digest.hexdigest()
+
+
+def existing_markdown(folder:Path, *, revision_only=False):
+    """Read-only Markdown snapshot or its content revision, from logical rows."""
     db_path=folder/DB_NAME
     if db_path.is_symlink():raise BaseError(403,'SQLite 不允许是符号链接')
     try:fd=os.open(db_path,os.O_RDONLY|getattr(os,'O_NOFOLLOW',0))
@@ -413,15 +425,25 @@ def existing_markdown(folder:Path):
     with closing(sqlite3.connect('file:'+str(db_path)+'?mode=ro',uri=True)) as db:
         db.row_factory=sqlite3.Row
         db.execute('BEGIN')
+        schema=OWNED_FORMAT if is_owned_lf(db) else FORMAT
+        query=('SELECT logical_id,base_blockid,parent_id,logical_order,md_block,block_type,p,b,s '
+               'FROM logical_block ORDER BY logical_order,logical_id')
+        if revision_only:
+            # Avoid decoding the potentially huge immutable MinerU archive or
+            # constructing MDLine projections for a small revision response.
+            # Full schema, PBS and lossless validation still gate every refresh.
+            if tuple(r[1] for r in db.execute('PRAGMA table_info(logical_block)'))!=LOGICAL_COLS:
+                raise BaseError(409,'现有 SQLite 逻辑表结构不兼容')
+            return {'revision':logical_revision(schema,db.execute(query))}
         assert_schema(db)
-        rows=db.execute('SELECT logical_id,base_blockid,parent_id,logical_order,md_block,block_type,p,b,s '
-                        'FROM logical_block ORDER BY logical_order').fetchall()
-        if not rows:raise BaseError(409,'逻辑表尚未初始化，请重新打开已保存的工作目录')
+        rows=db.execute(query).fetchall()
+        revision=logical_revision(schema,rows)
         try:
             originals=from_sql_rows(rows)
-            result=to_markdown(originals,format=OWNED_FORMAT if is_owned_lf(db) else FORMAT)
+            result=to_markdown(originals,format=schema)
             if from_markdown(result)!=originals:
                 raise BaseError(409,'只读 Markdown 往返结果与逻辑表不一致')
+            result['revision']=revision
             if result['schema']==OWNED_FORMAT:
                 result['mdLines']=mdline_type_rows(originals,snapshot=result)
                 result['mdlineSha256']=mdline_attributes_digest(result)
@@ -1039,6 +1061,9 @@ def dispatch(operation,method,folder,payload,query,common):
     if operation=='pdf-map':
         if method!='GET':raise BaseError(405,'PDF 映射仅可 GET')
         return existing_pdf_map(folder)
+    if operation=='revision':
+        if method!='GET':raise BaseError(405,'版本核验仅可 GET')
+        return existing_markdown(folder,revision_only=True)
     if operation=='markdown':
         if method!='GET':raise BaseError(405,'Markdown 重构仅可 GET')
         return existing_markdown(folder)
@@ -1102,7 +1127,7 @@ def lease_dispatch(handler,operation,folder,payload,query,common):
     # The gateway imports Frame's canonical module, never an independent V2
     # manager. F02 origin/session/workspace checks already passed in handle.
     from frame_edit_lease import DOCUMENT_EDIT_LEASES as leases, LeaseError
-    if operation in ('state','markdown','pdf-map','table-repair-preview','media-inventory','media-status','media-file'):
+    if operation in ('state','markdown','revision','pdf-map','table-repair-preview','media-inventory','media-status','media-file'):
         raise BaseError(405,'只读接口不允许 POST')
     session=handler.headers.get('X-OCR2MD-Edit-Session','')
     token=handler.headers.get('X-OCR2MD-Edit-Token','')

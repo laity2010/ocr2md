@@ -50,6 +50,16 @@ let lastFocus=null,unsubscribeGridClick=null,wiredGrid=null;
 let logicalState=null,showAllLogical=false,visibleLogicalP=null,renderedSchema='';
 let acknowledged=null,acknowledgedText=null,saveTimer=null,saving=false,saveBlocked=false;
 let rebuilding=false,leaseTransition=false;
+// D1: revision is a read-only fingerprint of the authoritative logical table.
+// No cross-origin storage, duplicate document, or background SQL writes.
+let revisionSupported=false,knownRevision=null,versionEpoch=0,versionCheckRunning=false,versionWarning=false;
+const validRevision=value=>typeof value==='string'&&/^[0-9a-f]{64}$/.test(value);
+function rememberRevision(snapshot){
+  revisionSupported=validRevision(snapshot?.revision);
+  knownRevision=revisionSupported?snapshot.revision:null;
+  versionEpoch++;versionWarning=false;
+}
+function forgetRevision(){knownRevision=null;versionEpoch++;}
 const canWrite=()=>!leaseTransition&&leaseState().held&&leaseState().workspace===bound;
 let agView='frame',savedLogicalFilter=null,renderedView='frame';
 let savedLineFilter=null;
@@ -359,7 +369,7 @@ async function reconcileDraft(source,snapshot){
   const matchesBaseline=schemaMatches&&identityMatches&&Array.isArray(acknowledged)&&sameStructure(rows,acknowledged)&&sameText(rows,acknowledgedText);
   if(matchesCurrent){
     acknowledged=structureCopy(current);acknowledgedText=textCopy(local);
-    source.markPersisted(current);source.markTextPersisted(local);saveBlocked=false;
+    source.markPersisted(current);source.markTextPersisted(local);saveBlocked=false;rememberRevision(snapshot);
     return true;
   }
   if(matchesBaseline){
@@ -410,7 +420,7 @@ editControl.addEventListener('change',async()=>{
           report('SQLite 已有不同修改或保存未确认，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
         }
       }else{
-        source.refreshPersistedSnapshot(snapshot,path);saveBlocked=false;
+        source.refreshPersistedSnapshot(snapshot,path);saveBlocked=false;rememberRevision(snapshot);
       }
       setLeaseFeedback(path,'已取得独占编辑权。取消勾选将保存并释放。','ok');
       if(active)void fetchPage();
@@ -436,6 +446,42 @@ async function request(operation,workspace,{method='GET',offset=0,table='mineru_
   return result;
   }finally{if(timer)clearTimeout(timer);}
 }
+async function checkDocumentRevision(){
+  const path=bound,source=sourceForNotes(),epoch=versionEpoch,doc=source?.getDoc();
+  const eligible=()=>revisionSupported&&!!path&&bound===path&&persistedDirectory()===path&&
+    source?.getWorkspace()===path&&source.getState().loaded&&!source.getState().dirty&&
+    source.getDoc()===doc&&versionEpoch===epoch&&!pending&&!saving&&!rebuilding&&!leaseTransition&&
+    !leaseState().busy&&!ownsLease()&&!document.hidden&&!!$('#workspace')?.getClientRects().length;
+  if(versionCheckRunning||!eligible())return;
+  versionCheckRunning=true;
+  try{
+    const probe=await request('revision',path,{timeout:12000});
+    if(!eligible())return;
+    if(!validRevision(probe?.revision))throw Error('版本核验回执无效');
+    if(probe.revision===knownRevision){
+      if(versionWarning){versionWarning=false;report('已恢复 SQLite 版本核验','ok');}
+      return;
+    }
+    const snapshot=await request('markdown',path,{timeout:45000});
+    if(!eligible())return;
+    if(!validRevision(snapshot?.revision))throw Error('同步快照缺少有效版本');
+    // The snapshot itself is authoritative: a commit between probe and read
+    // is allowed. Never mark the probe's earlier fingerprint as loaded.
+    const changed=source.refreshPersistedSnapshot(snapshot,path);
+    rememberRevision(snapshot);saveBlocked=false;
+    if(changed){
+      if(active)void fetchPage();
+      report('已同步另一会话保存的 SQLite 正文','ok');
+    }
+  }catch(error){
+    if(eligible()&&!versionWarning){versionWarning=true;report('版本核验暂未确认，保留当前正文；连接恢复后自动重试','warning');}
+  }finally{versionCheckRunning=false;}
+}
+window.addEventListener('focus',()=>void checkDocumentRevision());
+window.addEventListener('pageshow',()=>void checkDocumentRevision());
+window.addEventListener('online',()=>void checkDocumentRevision());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void checkDocumentRevision();});
+setInterval(()=>void checkDocumentRevision(),5000);
 function navs(){return [...document.querySelectorAll('.ocr-source-file-select')]
     .filter(el=>el.closest('#workspace,#settings-workspace'));}
 function wireNav(select){
@@ -1160,6 +1206,7 @@ async function flushStructure({handoff=false}={}){
       source.markTextPersisted(textRows);
     }
     }
+    forgetRevision();
     report(`✓ SQLite 已保存 · PBS ${changes.length} 行 / MD Block ${textChanges.length} 行 · Raw Block 未改变`,'ok');
   }catch(error){
     saveBlocked=true;
@@ -1223,7 +1270,7 @@ async function ensureBase(path,{startup=false}={}){
       if(state.logicalCount>0){
         const snapshot=await request('markdown',path);
         if(persistedDirectory()!==path)return;
-        port.load(snapshot,path);
+        port.load(snapshot,path);rememberRevision(snapshot);
       }
     }
     if(bound!==path){logicalState=null;showAllLogical=false;lastFocus=null;
@@ -1332,7 +1379,7 @@ document.addEventListener('v2-cm-protected-separator',()=>
   report('跨块编辑归属不明确，已拒绝；完整行删除仍保留逻辑块','warning'));
 document.addEventListener('v2-cm-session',event=>{
   const {kind,dirty,blocks}=event.detail||{};
-  if(kind==='clear'){resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
+  if(kind==='clear'){rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
   if(kind==='load'){
     const port=$('#workspace #editor')?.v2SourcePort;
     acknowledged=structureCopy(port?.getStructureRows()||[]);
