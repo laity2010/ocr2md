@@ -65,3 +65,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"ca5a82d315514772bb4528ed9e39611f","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"e495377069df420eafab8130880dfbdc","branch":"refs/heads/experiment/lab-frame","baseline":"1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9","event":"START","utc":"2026-12-02T02:20:18.975759+00:00","wp":"WP09B1","goal":"Frame后端公共文档编辑租约核心隔离验收，F02授权后由调用方提供现有DB身份；事务级互斥与令牌生命周期，不接入V2 HTTP/UI、不改数据或发布运行行为","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"e495377069df420eafab8130880dfbdc","branch":"refs/heads/experiment/lab-frame","baseline":"1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9","event":"RUN_START","utc":"2026-12-02T02:22:45.613940+00:00","phase":"wp09b1-build","step":"ebd1aebf1a854574989d6ce8ebd4cc28"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"e495377069df420eafab8130880dfbdc","branch":"refs/heads/experiment/lab-frame","baseline":"1dbc2b7e4c754330b8d3b365008e4c2e9edc39c9","event":"RUN_EXIT","utc":"2026-12-02T02:22:53.375234+00:00","phase":"wp09b1-build","step":"ebd1aebf1a854574989d6ce8ebd4cc28","exit_code":0}
