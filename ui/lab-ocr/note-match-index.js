@@ -4,7 +4,7 @@
  */
 
 export const NOTE_REFERENCE_RULES=Object.freeze([
-  'ref.html-sup','ref.md-footnote','ref.unicode-sup',
+  'ref.html-sup','ref.md-footnote','ref.unicode-sup','ref.latex-sup',
   'ref.bracket','ref.parenthesis','ref.symbol','ref.html-alpha',
 ]);
 export const NOTE_BODY_RULES=Object.freeze([
@@ -23,6 +23,7 @@ export const DEFAULT_NOTE_MATCH_CONFIG=Object.freeze({
 
 const ruleDefinition={
   'ref.html-sup':{rx:/\\?<sup\s*>\s*([0-9]{1,3}|[∗*†‡])\s*\\?<\/sup\s*>/gu,strength:'strong'},
+  'ref.latex-sup':{rx:/(?<![\\$])\$\^\{([0-9]{1,3})\}\$(?!\$)/gu,strength:'strong'},
   'ref.md-footnote':{rx:/\[\^([0-9]{1,3}|[*†‡])\]/gu,strength:'strong'},
   'ref.unicode-sup':{rx:/[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,3}/gu,strength:'strong'},
   'ref.bracket':{rx:/\[([0-9]{1,3})\]/gu,strength:'ambiguous'},
@@ -44,6 +45,7 @@ const ruleSamples=Object.freeze({
   'ref.html-sup':['HTML 上标','正文<sup>7</sup>'],
   'ref.md-footnote':['Markdown 脚注','正文[^7]'],
   'ref.unicode-sup':['Unicode 上标','正文⁷'],
+  'ref.latex-sup':['LaTeX 数字上标','正文$^{7}$'],
   'ref.bracket':['方括号','正文[7]'],
   'ref.parenthesis':['圆括号','正文(7)'],
   'ref.symbol':['符号','正文†'],
@@ -219,8 +221,12 @@ function refCandidates(mdRows,contexts,config,blockById){
         const from=match.index,raw=match[0],to=from+raw.length;
         const id=noteNumber(ruleId==='ref.unicode-sup'?raw:
           custom?match.groups?.id:match[1]??raw);
-        if(!id||isSuppressed(from,ctx.protected)||
-           isSuppressed(Math.max(from,to-1),ctx.protected))continue;
+        // Only an exact isolated numeric superscript may bypass its own
+        // inline-math protection; enclosing code, comments, links and other
+        // formulas remain excluded.
+        if(!id||ctx.protected.some(([lo,hi])=>
+           (from>=lo&&from<hi||to-1>=lo&&to-1<hi)&&
+           !(ruleId==='ref.latex-sup'&&lo===from&&hi===to)))continue;
         if(ruleId==='ref.symbol'){
           const before=row.text[from-1]??'',after=row.text[to]??'';
           if(!/[\p{L}\p{N}\])”’]/u.test(before)||

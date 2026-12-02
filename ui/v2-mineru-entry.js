@@ -14,6 +14,7 @@ import './v2-ag-views.css';
 import {resolveV2NoteEndpoint,noteMatchColumns} from './v2-note-match.js';
 import {createV2NoteSession} from './v2-note-session.js';
 import {planV2NoteConversion} from './v2-note-conversion.js';
+import {planContinuousNotes} from './v2-note-split.js';
 import {createNoteMatchStatusCell} from './lab-ocr/note-pair-review-cell.js';
 import {mountNoteToolbar} from './v2-note-toolbar.js';
 import './lab-ocr/note-match-view.css';
@@ -66,6 +67,69 @@ let savedLineFilter=null;
 let tableAll=true,savedTableFilter=null;
 let noteAll=true,noteFocusKey=null,savedNoteFilter=null,noteToolbar=null;
 const noteSession=createV2NoteSession();
+function previewContinuousNotes(){
+  const source=sourceForNotes();
+  if(agView!=='note-match'||!source?.getState().loaded||!logicalState)
+    throw Error('请先打开注释匹配 View');
+  if(source.getState().dirty||saving||saveBlocked||rebuilding)
+    throw Error('请先保存当前正文');
+  const index=source.getMdLineIndex();
+  const plans=planContinuousNotes(index,noteSession.getBase(index).index.references);
+  if(!plans.length){report('没有可预览的连续注文（仅扫描显式注释区）','info');return;}
+  document.querySelector('.v2-note-split-dialog')?.remove();
+  const dialog=document.createElement('dialog');dialog.className='v2-note-split-dialog';
+  const title=document.createElement('h3');title.textContent='拆分连续注文 · 预览';
+  const summary=document.createElement('p');
+  const available=plans.filter(p=>!p.reason&&p.updates.length);
+  summary.textContent='仅扫描显式注释区；'+available.length+' 组可选，'+(plans.length-available.length)+' 组待核实。逐组确认；不改 PBS 或逻辑块。编号连续不代表一定正确。';
+  const list=document.createElement('div');list.className='v2-note-split-list';
+  const chosen=new Map();
+  for(const plan of plans){
+    const details=document.createElement('details');
+    const label=document.createElement('summary');
+    const checkbox=document.createElement('input');checkbox.type='checkbox';
+    checkbox.disabled=!!plan.reason;
+    checkbox.setAttribute('aria-label','选择 '+plan.title);
+    checkbox.addEventListener('click',e=>e.stopPropagation());
+    checkbox.addEventListener('change',()=>{if(checkbox.checked)chosen.set(plan,checkbox);else chosen.delete(plan);sync();});
+    label.append(checkbox,document.createTextNode(' '+plan.title+' · '+(plan.last?'1–'+plan.last:'未定位注 1')+' · '+(plan.reason?'待核实':plan.updates.length+' 行')));
+    details.append(label);
+    if(plan.reason){const reason=document.createElement('p');reason.textContent=plan.reason;details.append(reason);}
+    for(const u of plan.reviewRows){
+      const meta=document.createElement('p');meta.textContent='待核实 · 第 '+u.source_line+' 行 · '+u.pbs;
+      const before=document.createElement('pre');before.textContent=u.text;details.append(meta,before);
+    }
+    for(const u of plan.updates){
+      const meta=document.createElement('p');meta.textContent='原第 '+u.source_line+' 行 · '+u.pbs;
+      const before=document.createElement('pre');before.textContent=u.beforeText;
+      const after=document.createElement('pre');after.textContent=u.afterText;
+      after.className='v2-note-split-after';details.append(meta,before,after);
+    }
+    list.append(details);
+  }
+  const controls=document.createElement('div');controls.className='v2-note-split-controls';
+  const cancel=document.createElement('button');cancel.textContent='取消';cancel.onclick=()=>dialog.close();
+  const all=document.createElement('button');all.textContent='选择无歧义组';all.onclick=()=>{
+    for(const [i,cb] of [...list.querySelectorAll('input[type=checkbox]')].entries())
+      if(!cb.disabled){cb.checked=true;chosen.set(plans[i],cb);}sync();
+  };
+  const apply=document.createElement('button');apply.textContent='确认拆分';
+  function sync(){apply.disabled=!chosen.size;apply.textContent='确认拆分（'+chosen.size+' 组）';}
+  sync();
+  apply.onclick=()=>{
+    const updates=[...chosen.keys()].flatMap(p=>p.updates);
+    dialog.close();
+    void autoEdit(()=>{
+      if(agView!=='note-match'||sourceForNotes()!==source||source.getMdLineIndex()!==index||source.getState().dirty||saving||saveBlocked||rebuilding)
+        throw Error('正文或视图已经变化，请重新预览');
+      source.replaceMdLines(updates,{allowMultiline:true});
+      report('连续注文已拆分 · '+updates.length+' 个原始行 · 可撤销 · 正文待写 SQL','ok');
+    },{guardDoc:true}).catch(error=>report(error.message,'warning'));
+  };
+  controls.append(cancel,all,apply);dialog.append(title,summary,list,controls);
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();
+}
 function convertMatchedNotes(){
   const source=sourceForNotes();
   if(agView!=='note-match'||!logicalState||!source?.getState().loaded)
@@ -1095,7 +1159,7 @@ function renderGrid(state){
       noteSession.configure(config);noteFocusKey=null;savedNoteFilter=null;
       port.setFilterModel(null);renderGrid(logicalState);
       report('注释格式已应用并重新识别 · 仅当前会话','ok');
-    },onStatus:report,onConvert:()=>autoEdit(convertMatchedNotes),onInlineMath:()=>autoEdit(completeInlineMath),onDownloadAll:()=>autoEdit(()=>getMediaController().downloadAll()),onMediaScan:()=>getMediaController().scan(),onNormalizeMedia:()=>autoEdit(normalizeMediaMarkdown),onOrganizeTable:()=>autoEdit(organizeTableMarkdown,{guardDoc:true}),onInsertMedia:()=>autoEdit(insertSelectedMedia,{guardDoc:true}),
+    },onStatus:report,onSplitNotes:previewContinuousNotes,onConvert:()=>autoEdit(convertMatchedNotes),onInlineMath:()=>autoEdit(completeInlineMath),onDownloadAll:()=>autoEdit(()=>getMediaController().downloadAll()),onMediaScan:()=>getMediaController().scan(),onNormalizeMedia:()=>autoEdit(normalizeMediaMarkdown),onOrganizeTable:()=>autoEdit(organizeTableMarkdown,{guardDoc:true}),onInsertMedia:()=>autoEdit(insertSelectedMedia,{guardDoc:true}),
   });
   noteToolbar?.setVisible(noteView||latexView||mediaView||tableView,tableView?'table':mediaView?'media':latexView?'latex':'note-match');
   let view=null;

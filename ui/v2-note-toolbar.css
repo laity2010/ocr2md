@@ -14,3 +14,15 @@
   background:#435c50;color:#fff;outline:1px solid #86b197}
 
 .ocr-ag-function-select[hidden]{display:none}
+
+.v2-note-split-dialog{width:min(860px,92vw);max-height:85vh;background:#273934;color:#d3c6aa;border:1px solid #769281;border-radius:6px;padding:14px;font:13px/1.5 "OCR2MD Sarasa",monospace}
+.v2-note-split-dialog::backdrop{background:#0008}
+.v2-note-split-dialog h3{margin:0 0 6px}
+.v2-note-split-list{max-height:58vh;overflow:auto;border:1px solid #769281;padding:7px}
+.v2-note-split-list details{padding:5px;border-bottom:1px solid #556d61}
+.v2-note-split-list summary{cursor:pointer}
+.v2-note-split-list pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1d2a26;padding:8px;margin:4px 0}
+.v2-note-split-list .v2-note-split-after{border-left:3px solid #8cbb9a}
+.v2-note-split-controls{display:flex;justify-content:flex-end;gap:8px;padding-top:10px;flex-wrap:wrap}
+.v2-note-split-controls button{min-height:36px;padding:4px 10px;color:#d3c6aa;background:#344a42;border:1px solid #769281;border-radius:4px}
+.v2-note-split-controls button:disabled{opacity:.5}
