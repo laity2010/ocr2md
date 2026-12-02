@@ -52,7 +52,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
     'globalUi.font.size':{key:'size',category1:'全局 UI',category2:'字体',comment:'字号',value:16,range:{min:8,max:32,step:1}},
     'workspace.dataDirectory':{key:'dataDirectory',category1:'工作区',category2:'目录',comment:'资料目录绑定',value:folder,range:{kind:'server-directory'}}
    }})),cfg.folder);
-   if(exclusive!=='auto')await page.addInitScript(value=>sessionStorage.setItem('ocr2md.v2.open-exclusive',String(value)),exclusive);
+   if(!exclusive)await page.addInitScript(()=>sessionStorage.setItem('ocr2md.v2.open-exclusive','false'));
    await page.route('https://cdn-mineru.openxlab.org.cn/**',r=>r.abort());
    let resumePDF,markRequested,pdfRequested,mapReads=0;
    if(pdfRegression){
@@ -91,32 +91,6 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    }
    return page;
   };
-  if(process.env.WP09D2==='1'){
-   const first=await boot('127.0.0.1','auto'),second=await boot('localhost','auto');
-   const current=page=>page.locator('#workspace #editor').evaluate(el=>({state:el.v2SourcePort.getState(),text:el.v2SourcePort.getMarkdown()}));
-   const held=(page,value)=>page.waitForFunction(value=>document.querySelector('#workspace #editor')?.v2SourcePort?.getState().readOnly===!value,value,{timeout:30000});
-   const intent=page=>page.locator('#workspace #editor .cm-content').click({position:{x:20,y:12}});
-   const type=(page,prefix)=>page.locator('#workspace #editor').evaluate((el,prefix)=>el.v2SourcePort.getEditorView().dispatch({changes:{from:0,insert:prefix},userEvent:'input.type'}),prefix);
-   const saved=(page,text)=>page.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},text,{timeout:30000});
-   const base=(await current(first)).text;
-   assert.equal((await current(first)).state.readOnly,true);assert.equal((await current(second)).state.readOnly,true);
-   await intent(first);await held(first,true);assert.equal((await current(second)).state.readOnly,true);
-   const blockRoute='**/api/mineru-base/md-commit';
-   let unblock,started;const blocked=new Promise(resolve=>unblock=resolve),startedWrite=new Promise(resolve=>started=resolve);
-   await first.route(blockRoute,async route=>{started();await blocked;await route.continue();});
-   await type(first,'AUTO-A ');await startedWrite;
-   await intent(second);await second.waitForTimeout(6500);
-   assert.equal((await current(second)).state.readOnly,true);assert.equal((await current(first)).state.dirty,true);
-   assert.equal((await current(second)).text,base);
-   unblock();await first.unroute(blockRoute);await saved(first,'AUTO-A '+base);
-   await held(second,true);await held(first,false);assert.equal((await current(second)).text,'AUTO-A '+base);
-   await type(second,'AUTO-B ');await saved(second,'AUTO-B AUTO-A '+base);
-   await held(second,false);
-   await intent(first);await held(first,true);assert.equal((await current(first)).text,'AUTO-B AUTO-A '+base);
-   await held(first,false);assert.equal((await current(first)).state.dirty,false);
-   await first.close();await second.close();
-   console.log('WP09D2_AUTO_HANDOFF_PASS',name,'no startup leases; delayed save blocks takeover; automatic retry/release; alternating domains with latest text');
-  }
   const reader=await boot('localhost',false);
   assert.equal(await reader.locator('#workspace #editor').evaluate(el=>el.v2SourcePort.getState().readOnly),true);
   const a=await boot('127.0.0.1'),b=await boot('localhost');

@@ -29,7 +29,7 @@ import './v2-source-session.css';
 
 export function mountV2Source(host){
   let book='',loaded=false,blocks=[],dirty=false,programmatic=false,ownedLF=false;
-  let canEdit=()=>true,asyncEditPending=0;
+  let canEdit=()=>true;
   const editCompartment=new Compartment();
   let persistedStructureSignature='',persistedTextSignature='';
   const structureEffect=StateEffect.define();
@@ -209,7 +209,6 @@ export function mountV2Source(host){
       if(!loaded||!canEdit()||!ownedLF||!editOwner(owner,from,to)){
         status('请选择同一逻辑块内的图片粘贴位置','warning');return true;
       }
-      asyncEditPending++;
       void (async()=>{
         try{
           const path=await uploadPastedImage(workspace,item.getAsFile());
@@ -226,7 +225,6 @@ export function mountV2Source(host){
           document.dispatchEvent(new CustomEvent('v2-media-pasted',{detail:{workspace}}));
           status('图片引用已插入','ok');
         }catch(error){status('粘贴图片失败：'+error.message,'error');}
-        finally{asyncEditPending--;}
       })();
       return true;
     }}),
@@ -648,7 +646,7 @@ export function mountV2Source(host){
     getIntervals:()=>blocks.map(({logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,groupEndPad})=>({
       logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,...(ownedLF?{}:{groupEndPad})})),
     getWorkspace:()=>book,
-    getState:()=>({book,loaded,dirty,asyncEditPending,readOnly:!canEdit(),legacyArtificialCount:blocks.filter(r=>isSyntheticId(r.logicalId)).length,blockCount:blocks.length,
+    getState:()=>({book,loaded,dirty,readOnly:!canEdit(),legacyArtificialCount:blocks.filter(r=>isSyntheticId(r.logicalId)).length,blockCount:blocks.length,
       undo:undoDepth(editor.state),redo:redoDepth(editor.state),
       ownedLF,separator:ownedLF?'':BLOCK_END,groupEndMinimum:BLOCK_END}),
     undo:onUndo,redo:onRedo,
