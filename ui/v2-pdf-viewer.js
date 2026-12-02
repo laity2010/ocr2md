@@ -223,6 +223,18 @@ export function mountV2PDF(host,{toolbar}={}){
     if(event.detail?.kind==='clear')clear();
     if(event.detail?.book!==workspace)return;
     if(event.detail?.kind==='structure')updateStructure(source()?.getStructureRows());
+    if(event.detail?.kind==='load'&&projection){
+      try{updateStructure(source()?.getStructureRows());}
+      catch(error){
+        // A changed identity must not reuse unverified geometry. Keep the
+        // PDF itself and fail closed on the coverage projection.
+        projection=null;mappingReason=error.message;
+        native?.setOverlays({level:'off'});
+        const warning=document.createElement('span');
+        warning.className='v2-pdf-mapping-warning';warning.textContent='仅原文';warning.title=mappingReason;
+        toolbar.append(warning);notify('仅原文 · '+mappingReason,'warning');
+      }
+    }
     if(['load','edit','structure','saved'].includes(event.detail?.kind))syncTextEmpty();
   };
   document.addEventListener('v2-sync-focus',onFocus);

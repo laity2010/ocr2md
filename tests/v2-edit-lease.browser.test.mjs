@@ -123,6 +123,25 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false');
   // Hold the AG read open after successful acquisition. The checkbox
   // must settle independently of this potentially slow full-table response.
+  let pdfBefore;
+  const pdfHost='#workspace .ocr-preview-pdf-host';
+  if(pdfRegression){
+   const pageInput=b.locator('#workspace .lab-ocr-pdf-page');
+   // Settle asynchronous PDF.js zoom relayout before selecting the page.
+   const oldScale=await b.evaluate(sel=>document.querySelector(sel).v2PDFPort.getState().scale,pdfHost);
+   await b.locator('#workspace .lab-ocr-pdf-scale').selectOption('100');
+   await b.waitForFunction(({sel,oldScale})=>Math.abs(document.querySelector(sel).v2PDFPort.getState().scale-oldScale)>.1,{sel:pdfHost,oldScale});
+   await b.waitForTimeout(1000);
+   await pageInput.fill('2');await pageInput.dispatchEvent('change');
+   await b.waitForFunction(sel=>document.querySelector(sel)?.v2PDFPort?.getState().currentPage===2,pdfHost);
+   await b.waitForTimeout(1500);
+   pdfBefore=await b.evaluate(sel=>{
+     const port=document.querySelector(sel).v2PDFPort;
+     window.__leasePDF=port.getV1Preview();
+     return {...port.getState(),zoom:document.querySelector('#workspace .lab-ocr-pdf-scale').value};
+   },pdfHost);
+   assert.equal(pdfBefore.loaded,true);assert.equal(pdfBefore.mappingReady,true);
+  }
   const acquireBox=await openMode(b);
   let unblock,started;
   const blocked=new Promise(resolve=>{unblock=resolve;});
@@ -138,11 +157,30 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   }finally{unblock();await b.unroute(stateRoute);}
   await backToBook(b);
   await b.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='true',null,{timeout:30000});
+  if(pdfRegression){
+   const pdfAfter=await b.evaluate(sel=>{
+    const port=document.querySelector(sel).v2PDFPort;
+    return {...port.getState(),same:port.getV1Preview()===window.__leasePDF,zoom:document.querySelector('#workspace .lab-ocr-pdf-scale')?.value};
+   },pdfHost);
+   assert.equal(pdfAfter.same,true,'same PDF.js instance after SQL refresh');
+   assert.equal(pdfAfter.loaded,true);assert.equal(pdfAfter.mappingReady,true);
+   assert.equal(pdfAfter.currentPage,pdfBefore.currentPage);
+   assert.equal(pdfAfter.zoom,pdfBefore.zoom);assert.equal(pdfAfter.mappedCount,pdfBefore.mappedCount);
+   console.log('WP09C2R2_PDF_HANDOFF_PASS',name,'same PDF instance, page '+pdfAfter.currentPage+', zoom '+pdfAfter.zoom+', '+pdfAfter.mappedCount+' covers; updated SQL');
+  }
   console.log('WP09C1_CONTROL_PASS',name,'no SQL reload on settings reentry; busy reason persists; slow AG read does not lock checkbox');
   assert.equal((await state(b)).text,updated);assert.equal((await state(a)).readOnly,true);
   await edit(a,'BLOCKED AGAIN ');assert.equal((await state(a)).text,updated);
   await edit(b,'SECOND ');
   await b.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},'SECOND '+updated,{timeout:30000});
+  if(pdfRegression){
+   const history=(await state(b)).state.undo;
+   assert(history>0);
+   await clickRight(b);await clickRight(b);
+   assert.equal((await state(b)).state.undo,history,'unchanged SQL retains CM6 history');
+   assert.equal((await state(b)).text,'SECOND '+updated);
+   console.log('WP09C2R2_NOOP_HISTORY_PASS',name);
+  }
   console.log('WP09C_B2_BROWSER_PASS',name,'two hostnames; read-only transaction rejection; persisted text; release and reload');
   if(process.env.WP09B3==='1'){
    const waitHeld=(page,value)=>page.waitForFunction(value=>document.querySelector('#v2-edit-right').dataset.editable===String(value)&&!document.querySelector('#v2-edit-right').disabled,value,{timeout:20000});
