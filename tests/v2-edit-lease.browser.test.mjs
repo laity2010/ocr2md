@@ -91,6 +91,17 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false');
   // Hold the AG read open after successful acquisition. The checkbox
   // must settle independently of this potentially slow full-table response.
+  const pdfHost='#workspace .ocr-preview-pdf-host';
+  await b.waitForFunction(sel=>document.querySelector(sel)?.v2PDFPort?.getState().loaded,pdfHost,{timeout:45000});
+  await b.locator('.lab-ocr-pdf-page').fill('2');
+  await b.locator('.lab-ocr-pdf-page').press('Enter');
+  await b.waitForFunction(sel=>document.querySelector(sel)?.v2PDFPort?.getState().currentPage===2,pdfHost);
+  const pdfBefore=await b.evaluate(sel=>{
+    const p=document.querySelector(sel).v2PDFPort;
+    window.__wp09c2Native=p.getV1Preview();
+    return p.getState();
+  },pdfHost);
+  assert(pdfBefore.loaded&&pdfBefore.mappingReady);
   const acquireBox=await openMode(b);
   let unblock,started;
   const blocked=new Promise(resolve=>{unblock=resolve;});
@@ -106,6 +117,16 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   }finally{unblock();await b.unroute(stateRoute);}
   await backToBook(b);
   await b.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='true',null,{timeout:30000});
+  const pdfAfter=await b.evaluate(sel=>{
+    const p=document.querySelector(sel).v2PDFPort;
+    return {...p.getState(),sameNative:p.getV1Preview()===window.__wp09c2Native};
+  },pdfHost);
+  assert.equal(pdfAfter.sameNative,true,'lease acquisition must not dispose PDF.js');
+  assert.equal(pdfAfter.loaded,true);
+  assert.equal(pdfAfter.currentPage,pdfBefore.currentPage);
+  assert.equal(pdfAfter.pageCount,pdfBefore.pageCount);
+  assert.equal(pdfAfter.mappingReady,true);
+  console.log('WP09C2_PDF_PASS',name,'same PDF.js, page 2, mapping and editable CM6');
   console.log('WP09C1_CONTROL_PASS',name,'no SQL reload on settings reentry; busy reason persists; slow AG read does not lock checkbox');
   assert.equal((await state(b)).text,updated);assert.equal((await state(a)).readOnly,true);
   await edit(a,'BLOCKED AGAIN ');assert.equal((await state(a)).text,updated);

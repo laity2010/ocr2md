@@ -222,7 +222,12 @@ export function mountV2PDF(host,{toolbar}={}){
   const onSession=event=>{
     if(event.detail?.kind==='clear')clear();
     if(event.detail?.book!==workspace)return;
-    if(event.detail?.kind==='structure')updateStructure(source()?.getStructureRows());
+    // A lease handoff can replace the clean CM6 snapshot within the same
+    // document. Keep the existing PDF.js instance and refresh only overlays.
+    if(['load','structure'].includes(event.detail?.kind)&&ready&&projection){
+      try{updateStructure(source()?.getStructureRows());}
+      catch(error){notify('PDF 覆盖框需重新核验：'+error.message,'warning');}
+    }
     if(['load','edit','structure','saved'].includes(event.detail?.kind))syncTextEmpty();
   };
   document.addEventListener('v2-sync-focus',onFocus);

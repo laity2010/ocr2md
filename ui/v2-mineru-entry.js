@@ -410,7 +410,8 @@ editControl.addEventListener('change',async()=>{
           report('SQLite 已有不同修改或保存未确认，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
         }
       }else{
-        source.clear();source.load(snapshot,path);saveBlocked=false;
+        if(!source.load(snapshot,path,{replaceClean:true}))throw Error('同文档正文快照更新未完成');
+        saveBlocked=false;
       }
       setLeaseFeedback(path,'已取得独占编辑权。取消勾选将保存并释放。','ok');
       if(active)void fetchPage();

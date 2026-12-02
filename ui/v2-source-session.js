@@ -331,9 +331,12 @@ export function mountV2Source(host){
     }),
   ];
   editor=new EditorView({state:EditorState.create({doc:'',extensions}),parent:host});
-  const load=(snapshot,workspace)=>{
+  const load=(snapshot,workspace,{replaceClean=false}={})=>{
     if(!workspace||typeof workspace!=='string')throw Error('WP04: missing authorized workspace');
-    if(loaded&&book===workspace)return false; // never discard unsaved edits during refresh
+    if(loaded&&book===workspace){
+      if(!replaceClean)return false; // ordinary verification must not reset history
+      if(dirty)throw Error('存在未保存正文，禁止替换同文档快照');
+    }else if(replaceClean)throw Error('同文档快照替换要求当前已加载相同工作目录');
     const created=composeBlockSource(snapshot); // validate BEFORE touching current editor
     const next=EditorState.create({doc:created.source,extensions});
     loaded=false; // state replacement is not a user edit/history step

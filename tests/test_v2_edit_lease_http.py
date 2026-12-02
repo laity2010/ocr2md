@@ -60,12 +60,33 @@ class LeaseHTTPTests(unittest.TestCase):
         self.assertEqual(self.get('import',payload={'confirm':'import-mineru-base'})[0],409)
         self.assertEqual(self.get('edit-acquire')[0],200)
 
+def create_fixture_pdf(folder):
+    sizes=base.existing_pdf_map(folder)['pageSizes']
+    assert len(sizes)>1
+    count=len(sizes)
+    objects=[b'',b'<< /Type /Catalog /Pages 2 0 R >>',
+        ('<< /Type /Pages /Count %d /Kids [%s] >>'%(count,' '.join('%d 0 R'%(4+2*i) for i in range(count)))).encode(),
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    for i,(width,height) in enumerate(sizes):
+        objects.append(('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>'%(width,height,5+2*i)).encode())
+        content=('BT /F1 18 Tf 28 40 Td (Lease test PDF page %d) Tj ET'%(i+1)).encode()
+        objects.append(('<< /Length %d >>\nstream\n'%len(content)).encode()+content+b'\nendstream')
+    # Keep the bytes and xref valid, use no external PDF generator.
+    out=bytearray(b'%PDF-1.4\n');offsets=[0]
+    for i,obj in enumerate(objects[1:],1):
+        offsets.append(len(out));out.extend(('%d 0 obj\n'%i).encode()+obj+b'\nendobj\n')
+    xref=len(out);out.extend(('xref\n0 %d\n0000000000 65535 f \n'%len(objects)).encode())
+    for offset in offsets[1:]:out.extend(('%010d 00000 n \n'%offset).encode())
+    out.extend(('trailer\n<< /Root 1 0 R /Size %d >>\nstartxref\n%d\n%%%%EOF\n'%(len(objects),xref)).encode())
+    (folder/'lease-test.pdf').write_bytes(out)
+
+
 def serve_fixture():
     from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
     from threading import Event
     import os
     with tempfile.TemporaryDirectory(prefix='wp09b-browser-') as tmp:
-        folder=Path(tmp).resolve();prepare_owned_book(folder)
+        folder=Path(tmp).resolve();prepare_owned_book(folder);create_fixture_pdf(folder)
         common=Common(folder)
         def fixture_roots(cookie):
             return Common.authorized_roots(common,'fixture' if cookie=='fixture=allowed' else cookie)
