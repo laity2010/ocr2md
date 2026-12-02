@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"ad05ceb1af9a4138bcc1c8304b9b0804","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"4a4e09617e005e16dfd8459cc6d04148244faa6c","event":"START","utc":"2026-12-02T07:54:18.453207+00:00","wp":"WP09D2R","goal":"从已验收D1精确树独立重建自动编辑权；自动申请/保存确认释放，显式SQL菜单、媒体及编辑功能自动取得权，旧手动模式仅供D3前兼容；真实双域回归及正式跨版本门禁提前验收，不增表、不改公共组件","retrospective":false}
