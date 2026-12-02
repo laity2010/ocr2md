@@ -100,6 +100,36 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    assert.equal(saved.schema,'ocr2md-v2-edit-recovery/v1');assert(Array.isArray(saved.acknowledgedText));assert(!('token' in saved));
    await clickRight(b);await waitHeld(b,true);assert.equal((await state(b)).text,remote);
    console.log('WP09B3_BROWSER_PASS',name,'dirty release; revoked token recovery; competing write preserved; export');
+   if(process.env.WP09B4==='1'){
+    // Native search panel, not a separate editor or SQL replacement path.
+    await a.locator('#v2-source-search').click();
+    const roPanel=a.locator('#workspace #editor .cm-search');
+    assert(await roPanel.isVisible());assert.equal(await roPanel.locator('input[name=replace]').count(),0);
+    await a.locator('#v2-source-search').click();
+    await b.locator('#v2-source-search').click();
+    const panel=b.locator('#workspace #editor .cm-search');
+    const q=panel.locator('input[name=search]'),r=panel.locator('input[name=replace]');
+    await q.fill('REMOTE ');await q.dispatchEvent('change');await r.fill('ACK ');await r.dispatchEvent('change');
+    // Forward to real SQLite; drop acknowledgement only after success.
+    let forwarded=false;let done;
+    const forwardedPromise=new Promise(resolve=>{done=resolve;});
+    await b.route('**/api/mineru-base/md-commit',async route=>{
+      const result=await route.fetch();assert.equal(result.status(),200);forwarded=true;
+      await route.abort();done();
+    },{times:1});
+    await panel.locator('button[name=replaceAll]').click();
+    await forwardedPromise;assert(forwarded);
+    await b.waitForFunction(()=>document.body.innerText.includes('SQL 写回失败'),null,{timeout:20000});
+    const ack=remote.replaceAll('REMOTE ','ACK ');
+    assert.equal((await state(b)).text,ack);assert.equal((await state(b)).state.dirty,true);
+    await b.locator('#v2-source-search').click();
+    await clickRight(b);await waitHeld(b,false);await waitSaved(b,ack);
+    const c=await boot('127.0.0.1');await waitHeld(c,true);assert.equal((await state(c)).text,ack);
+    await clickRight(c);await waitHeld(c,false);
+    assert.equal((await state(a)).text,conflict);assert.equal((await state(a)).state.dirty,true);
+    console.log('WP09B4_BROWSER_PASS',name,'native readonly search; real replace; lost commit response reconciled without duplicate write');
+   }
+
   }
 
  }finally{await browser?.close();lines.close();proc.kill();}

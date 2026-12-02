@@ -314,6 +314,28 @@ recoveryControl.addEventListener('click',()=>{
 });
 const sameStructure=(a,b)=>JSON.stringify(structureCopy(a))===JSON.stringify(structureCopy(b));
 const sameText=(rows,baseline)=>baseline instanceof Map&&rows.length===baseline.size&&rows.every(r=>baseline.get(r.logicalId)===r.markdownText);
+// Lost write acknowledgement: read-only reconciliation of complete logical
+// identity/structure/text, never reinterpret a divergent SQL snapshot.
+async function reconcileDraft(source,snapshot){
+  const remote=composeBlockSource(snapshot);
+  const rows=logicalTextRows(remote.source,remote.blocks);
+  const local=source.getBlocks(),current=source.getStructureRows();
+  const identity=new Map(local.map(r=>[r.logicalId,[r.baseBlockId,r.blockType]]));
+  const identityMatches=rows.length===identity.size&&rows.every(r=>JSON.stringify(identity.get(r.logicalId))===JSON.stringify([r.baseBlockId,r.blockType]));
+  const schemaMatches=(snapshot.schema==='v2-logical-md/v3')===source.getState().ownedLF;
+  const matchesCurrent=schemaMatches&&identityMatches&&sameStructure(rows,current)&&sameText(rows,textCopy(local));
+  const matchesBaseline=schemaMatches&&identityMatches&&Array.isArray(acknowledged)&&sameStructure(rows,acknowledged)&&sameText(rows,acknowledgedText);
+  if(matchesCurrent){
+    acknowledged=structureCopy(current);acknowledgedText=textCopy(local);
+    source.markPersisted(current);source.markTextPersisted(local);saveBlocked=false;
+    return true;
+  }
+  if(matchesBaseline){
+    saveBlocked=false;await flushStructure({handoff:true});
+    return !source.getState().dirty;
+  }
+  return false;
+}
 editControl.addEventListener('click',async()=>{
   const path=bound,source=sourceForNotes();
   if(!path||!source?.getState().loaded||leaseTransition||rebuilding||pending)return;
@@ -324,9 +346,8 @@ editControl.addEventListener('click',async()=>{
     if(ownsLease()){
       clearTimeout(saveTimer);saveTimer=null;
       if(source.getState().dirty){
-        saveBlocked=false;
-        await flushStructure({handoff:true});
-        if(source.getState().dirty||!ownsLease()){
+        const snapshot=await request('markdown',path);
+        if(bound!==path||source.getWorkspace()!==path||!await reconcileDraft(source,snapshot)||source.getState().dirty||!ownsLease()){
           report('未确认全部保存，未主动释放编辑权；正文仍保留','warning');return;
         }
       }
@@ -338,23 +359,9 @@ editControl.addEventListener('click',async()=>{
       const snapshot=await request('markdown',path);
       if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
       if(source.getState().dirty){
-        const remote=composeBlockSource(snapshot);
-        const rows=logicalTextRows(remote.source,remote.blocks);
-        const local=source.getBlocks(),current=source.getStructureRows();
-        const identity=new Map(local.map(r=>[r.logicalId,[r.baseBlockId,r.blockType]]));
-        const identityMatches=rows.length===identity.size&&rows.every(r=>JSON.stringify(identity.get(r.logicalId))===JSON.stringify([r.baseBlockId,r.blockType]));
-        const schemaMatches=(snapshot.schema==='v2-logical-md/v3')===source.getState().ownedLF;
-        const matchesCurrent=schemaMatches&&identityMatches&&sameStructure(rows,current)&&sameText(rows,textCopy(local));
-        const matchesBaseline=schemaMatches&&identityMatches&&Array.isArray(acknowledged)&&sameStructure(rows,acknowledged)&&sameText(rows,acknowledgedText);
-        if(matchesCurrent){
-          acknowledged=structureCopy(current);acknowledgedText=textCopy(local);
-          source.markPersisted(current);source.markTextPersisted(local);saveBlocked=false;
-        }else if(matchesBaseline){
-          saveBlocked=false;await flushStructure({handoff:true});
-          if(source.getState().dirty)throw Error('恢复保存未确认，保留本地正文');
-        }else{
+        if(!await reconcileDraft(source,snapshot)){
           await releaseLease();acquired=false;
-          report('SQLite 已有不同修改，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
+          report('SQLite 已有不同修改或保存未确认，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
         }
       }else{
         source.clear();source.load(snapshot,path);saveBlocked=false;

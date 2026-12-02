@@ -1102,6 +1102,8 @@ def lease_dispatch(handler,operation,folder,payload,query,common):
     # The gateway imports Frame's canonical module, never an independent V2
     # manager. F02 origin/session/workspace checks already passed in handle.
     from frame_edit_lease import DOCUMENT_EDIT_LEASES as leases, LeaseError
+    if operation in ('state','markdown','pdf-map','table-repair-preview','media-inventory','media-status','media-file'):
+        raise BaseError(405,'只读接口不允许 POST')
     session=handler.headers.get('X-OCR2MD-Edit-Session','')
     token=handler.headers.get('X-OCR2MD-Edit-Token','')
     try:

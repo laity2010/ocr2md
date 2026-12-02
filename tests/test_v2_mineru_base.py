@@ -178,11 +178,12 @@ class MineruBaseTest(unittest.TestCase):
             v.dispatch('import','POST',self.book,{}, {},StubF02())
         self.assertFalse((self.book/v.DB_NAME).exists())
     def test_http_requires_frame_session_and_same_origin(self):
-        def req(method,op,origin,cookie,payload=None):
+        def req(method,op,origin,cookie,payload=None,token=''):
             data=json.dumps(payload or {}).encode('utf8')
             out=[]
             handler=types.SimpleNamespace(command=method,headers={
-                'Origin':origin,'Cookie':cookie,'Content-Length':str(len(data))},
+                'Origin':origin,'Cookie':cookie,'Content-Length':str(len(data)),
+                'X-OCR2MD-Edit-Session':'isolated_legacy_test_123456','X-OCR2MD-Edit-Token':token},
                 rfile=io.BytesIO(data),respond=lambda code,body,*args:out.append((code,json.loads(body))))
             parsed=types.SimpleNamespace(query='workspace='+__import__('urllib.parse',fromlist=['quote']).quote(str(self.book),safe=''))
             v.handle(handler,op,parsed,f02)
@@ -199,7 +200,12 @@ class MineruBaseTest(unittest.TestCase):
             self.assertEqual(code,200);self.assertEqual(created['blockCount'],539)
             self.assertEqual(req('GET','state','', 'valid-session')[1]['blockCount'],539)
             self.assertEqual(self.source.read_bytes(),self.original)
-            self.assertEqual(req('POST','import','https://ocr2md.laity.bid','valid-session',{'workspace':str(self.book),'confirm':'import-mineru-base'})[1]['created'],False)
+            payload={'workspace':str(self.book),'confirm':'import-mineru-base'}
+            self.assertEqual(req('POST','import','https://ocr2md.laity.bid','valid-session',payload)[0],409)
+            code,grant=req('POST','edit-acquire','https://ocr2md.laity.bid','valid-session',{'workspace':str(self.book)})
+            self.assertEqual(code,200)
+            self.assertEqual(req('POST','import','https://ocr2md.laity.bid','valid-session',payload,grant['token'])[1]['created'],False)
+            self.assertEqual(req('POST','edit-release','https://ocr2md.laity.bid','valid-session',{'workspace':str(self.book)},grant['token'])[0],200)
     def test_real_independent_frame_session_rejected_then_authorized(self):
         config=self.book/'frame-private.json'
         config.write_text(json.dumps({'schema':'ocr2md-frame-access/v1',
