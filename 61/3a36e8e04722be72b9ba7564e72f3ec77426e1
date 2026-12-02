@@ -3,3 +3,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"75241e72a0234be799c211f40660eeea","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"75241e72a0234be799c211f40660eeea","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"613a36e8e04722be72b9ba7564e72f3ec77426e1","event":"RUN_START","utc":"2026-12-02T07:52:48.220849+00:00","phase":"wp09d2-rollback-restore","step":"0a8fde38e494460c8356cf6d59f72087"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"75241e72a0234be799c211f40660eeea","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"613a36e8e04722be72b9ba7564e72f3ec77426e1","event":"RUN_EXIT","utc":"2026-12-02T07:53:08.352898+00:00","phase":"wp09d2-rollback-restore","step":"0a8fde38e494460c8356cf6d59f72087","exit_code":0}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"75241e72a0234be799c211f40660eeea","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"613a36e8e04722be72b9ba7564e72f3ec77426e1","event":"END","utc":"2026-12-02T07:53:51.512350+00:00","result":"PASS","commit":"4a4e09617e005e16dfd8459cc6d04148244faa6c","evidence":"正常回退提交；tree与线上已发布1da68e50精确一致，HTTP3/3，布局通过；不重新制造相同产品发布。","release":"NONE","remote_ref":"refs/heads/experiment/lab-ocr-v2"}
