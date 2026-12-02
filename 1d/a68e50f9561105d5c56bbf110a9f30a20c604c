@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"3e0d54d247d64d4b9ca23b97d5113a54","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"1da68e50f9561105d5c56bbf110a9f30a20c604c","event":"START","utc":"2026-12-02T07:26:19.925807+00:00","wp":"WP09D2","goal":"自动模式默认只读已有文档，用户主动编辑意图申请同文档短持权，干净空闲/隐藏释放，脏稿保存确认前不释放；旧checkbox暂保留兼容手动模式；双浏览器跨域自动交接与原安全回归，不增表不强抢","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"3e0d54d247d64d4b9ca23b97d5113a54","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"1da68e50f9561105d5c56bbf110a9f30a20c604c","event":"RUN_START","utc":"2026-12-02T07:29:58.163583+00:00","phase":"wp09d2-build","step":"68cc2ff60bf040a6a5b8b79b65602034"}
