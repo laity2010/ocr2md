@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"c4004e6c08b949f0b578071954eea236","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2ea9b09cfc014b77aa8ea52ad8712e872a65aba4","event":"START","utc":"2026-12-02T07:13:25.767136+00:00","wp":"WP09D1","goal":"只读干净会话前台/恢复网络及5秒版本核验；同一SQLite内容指纹、变化才读取已核验正文；保护脏草稿及PDF；不增表、不改变租约或checkbox；真实双域双浏览器回归","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"c4004e6c08b949f0b578071954eea236","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2ea9b09cfc014b77aa8ea52ad8712e872a65aba4","event":"RUN_START","utc":"2026-12-02T07:15:51.559458+00:00","phase":"wp09d1-build","step":"7eaa680d404e412ca329e9a449e88002"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"c4004e6c08b949f0b578071954eea236","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2ea9b09cfc014b77aa8ea52ad8712e872a65aba4","event":"RUN_EXIT","utc":"2026-12-02T07:16:00.321486+00:00","phase":"wp09d1-build","step":"7eaa680d404e412ca329e9a449e88002","exit_code":0}
