@@ -22,6 +22,25 @@
 
 服务端复用中性统一 Lab Gateway（`/labs/lab-frame/api/workspace-io/*`）。部署前验证独立配置、Gateway Python 可执行和单一可信 HTTPS LAN Origin；不再检验 Main/V1 的进程或配置。发布使用仓库 `release/` + manifest，独立状态与 Git SHA 核验。
 
+
+## 公共文档编辑权核心（WP09B1 · 独立验收）
+
+`scripts/frame_edit_lease.py` 是 Frame 拥有的后端通用租约核心。现有统一 Gateway 为单进程、多线程；未来接线必须从 Frame scripts 的同一规范模块名导入唯一 `DOCUMENT_EDIT_LEASES`，不能在各州新建实例或用 Origin/Cookie/客户端路径作为租约权威。仅在隔离测试允许构造 `DocumentEditLeases` 实例。运行时状态保存在服务进程内存；没有新增端口、凭据、用户库表、锁文件或状态数据库。进程重启后全部旧令牌失效；目前不支持多个 Gateway 进程/主机共同持有编辑权。若部署拓扑变化，须先改共享权威再启用门禁。
+
+**服务端公开 API**：调用方先用现有 F02 验证签名会话及 `checked_workspace`，以服务端固定的已存在数据库 basename 调用；管理器不替代 F02 授权，拒绝非规范真实目录、符号链接/硬链接及缺失或变更的数据库。资源槽为实际目录 dev/ino + 固定文件名，租约绑定数据库 dev/ino；访问域名、浏览器标签页和 Cookie 均不参与资源身份。状态无令牌/会话 ID 泄露；会话 ID 每个页面独立随机生成，令牌由服务器生成 256 位随机值，不得写 URL、日志或持久化。
+
+| API | 语义 |
+| --- | --- |
+| `status(workspace, database_name)` | 只返回 held/remaining_ms；不授予权限 |
+| `acquire(workspace, database_name, session)` | 空闲时独占授予 LeaseGrant；活跃时 409 lease_busy；相同 session 也不重新发放令牌 |
+| `renew(workspace, database_name, session, token)` | 仅当前有效所有者续租；过期或旧令牌 409 lease_lost |
+| `release(workspace, database_name, session, token)` | 仅当前有效所有者释放；调用方先确认已安全保存 |
+| `with write_guard(workspace, database_name, session, token) as path:` | 进入时核验；事务从 BEGIN 到 COMMIT/ROLLBACK、连接关闭均在同一文档互斥区间内执行；成功写入续租，异常不续租；不同文档独立并行；保留业务 CAS |
+
+租期 90 秒（建议心跳 20 秒；使用服务端 monotonic 时间），不允许强抢活跃租约；长事务执行中即使租期达到截止点，也不允许接管或释放，事务完成后按结果处理。现阶段仅支持已存在的文档 DB；初始化/重建、更换数据库、状态/UI、授权 HTTP 适配、跨设备请求和全部业务写路径接线属于后续 WP09B2/B3/B4。对绕过守卫的旧端口、外部进程及本机直接修改不宣称有保护。未启用任何现网编辑门禁，V2 现有操作保持原样；本航点只做独立核心验收，不改变运行发布身份。
+
+直接验收：`python3 tests/lab-frame-edit-lease.test.py -v`，包含并发竞争、同一资源/不同会话、续租过期/释放/重启、实际隔离 SQLite 长事务及回滚、跨文档并行、错误资源及文件身份、状态隐私。F02 既有授权和文件 I/O 回归仍独立执行。
+
 ## 最小验收门禁
 
 - `python3 tests/lab-frame-standalone-access.test.py -v`：不调用 Main 的真实独立授权、Cookie、目录树和 F02 五操作、安全/跨目录/来源拒绝。
