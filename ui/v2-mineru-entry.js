@@ -1,3 +1,4 @@
+import {composeBlockSource,logicalTextRows} from './v2-block-source.js';
 import {acquireLease,releaseLease,leaseState,leaseHeaders,observeLease,rejectLease} from './v2-edit-lease.js';
 /** OCR V2 MinerU Base view: compose existing Frame public Settings/navigation/AG.
  * Core ui/frame files remain byte-identical; Vite's isolated adapter exposes
@@ -279,35 +280,92 @@ const editControl=document.createElement('button');
 editControl.type='button';editControl.id='v2-edit-right';editControl.textContent='只读';
 editControl.title='当前文档编辑权';
 document.querySelector('#status')?.after(editControl);
+const recoveryControl=document.createElement('button');
+recoveryControl.type='button';recoveryControl.id='v2-edit-recovery';recoveryControl.textContent='导出未保存副本';
+recoveryControl.title='下载当前正文、逻辑块及保存基线（不含编辑令牌）';recoveryControl.hidden=true;
+editControl.after(recoveryControl);
+const ownsLease=()=>leaseState().held&&leaseState().workspace===bound;
+let previousOwnership=false;
 function syncLeaseUI(){
   const source=$('#workspace #editor')?.v2SourcePort;
+  const owns=ownsLease();
   source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
   editControl.disabled=!bound||leaseTransition||leaseState().busy;
-  editControl.textContent=canWrite()?'编辑中 · 释放':'只读 · 申请编辑权';
+  editControl.textContent=owns?'编辑中 · 保存并释放':source?.getState().dirty?'只读 · 恢复编辑权':'只读 · 申请编辑权';
   editControl.dataset.editable=String(canWrite());
+  recoveryControl.hidden=!source?.getState().dirty;
+  if(previousOwnership&&!owns&&source?.getState().dirty){
+    clearTimeout(saveTimer);saveTimer=null;
+    report('编辑权失效 · 未保存正文与历史保留，恢复前请勿刷新；可导出副本','warning');
+  }
+  previousOwnership=owns;
 }
 observeLease(syncLeaseUI);
+recoveryControl.addEventListener('click',()=>{
+  const source=sourceForNotes();
+  if(!source?.getState().dirty)return;
+  const backup={schema:'ocr2md-v2-edit-recovery/v1',workspace:source.getWorkspace(),
+    createdAt:new Date().toISOString(),ownedLF:source.getState().ownedLF,markdown:source.getMarkdown(),
+    blocks:source.getBlocks(),structure:source.getStructureRows(),
+    acknowledgedStructure:acknowledged,acknowledgedText:[...(acknowledgedText||new Map())]};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='ocr2md-unsaved-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+});
+const sameStructure=(a,b)=>JSON.stringify(structureCopy(a))===JSON.stringify(structureCopy(b));
+const sameText=(rows,baseline)=>baseline instanceof Map&&rows.length===baseline.size&&rows.every(r=>baseline.get(r.logicalId)===r.markdownText);
 editControl.addEventListener('click',async()=>{
   const path=bound,source=sourceForNotes();
-  if(!path||leaseTransition||saving||rebuilding||pending)return;
-  if(source?.getState().dirty){report('存在未保存正文，禁止移交或重取编辑权','warning');return;}
+  if(!path||!source?.getState().loaded||leaseTransition||rebuilding||pending)return;
+  if(saving){report('正在保存，请保存完成后再移交','warning');return;}
   leaseTransition=true;syncLeaseUI();
+  let acquired=false;
   try{
-    if(leaseState().held&&leaseState().workspace===path){
-      await releaseLease();report('已释放编辑权 · 只读浏览','ok');
+    if(ownsLease()){
+      clearTimeout(saveTimer);saveTimer=null;
+      if(source.getState().dirty){
+        saveBlocked=false;
+        await flushStructure({handoff:true});
+        if(source.getState().dirty||!ownsLease()){
+          report('未确认全部保存，未主动释放编辑权；正文仍保留','warning');return;
+        }
+      }
+      await releaseLease();report('已保存并释放编辑权 · 只读浏览','ok');
     }else{
-      const held=await acquireLease(path);
-      if(!held){report('另一会话持有编辑权 · 保持只读','warning');return;}
-      if(bound!==path||source.getState().dirty){await releaseLease();return;}
+      acquired=await acquireLease(path);
+      if(!acquired){report('另一会话持有编辑权 · 保持只读','warning');return;}
+      if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
       const snapshot=await request('markdown',path);
-      if(bound!==path||source.getState().dirty){await releaseLease();return;}
-      source.clear();source.load(snapshot,path);
-      saveBlocked=false;
+      if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
+      if(source.getState().dirty){
+        const remote=composeBlockSource(snapshot);
+        const rows=logicalTextRows(remote.source,remote.blocks);
+        const local=source.getBlocks(),current=source.getStructureRows();
+        const identity=new Map(local.map(r=>[r.logicalId,[r.baseBlockId,r.blockType]]));
+        const identityMatches=rows.length===identity.size&&rows.every(r=>JSON.stringify(identity.get(r.logicalId))===JSON.stringify([r.baseBlockId,r.blockType]));
+        const schemaMatches=(snapshot.schema==='v2-logical-md/v3')===source.getState().ownedLF;
+        const matchesCurrent=schemaMatches&&identityMatches&&sameStructure(rows,current)&&sameText(rows,textCopy(local));
+        const matchesBaseline=schemaMatches&&identityMatches&&Array.isArray(acknowledged)&&sameStructure(rows,acknowledged)&&sameText(rows,acknowledgedText);
+        if(matchesCurrent){
+          acknowledged=structureCopy(current);acknowledgedText=textCopy(local);
+          source.markPersisted(current);source.markTextPersisted(local);saveBlocked=false;
+        }else if(matchesBaseline){
+          saveBlocked=false;await flushStructure({handoff:true});
+          if(source.getState().dirty)throw Error('恢复保存未确认，保留本地正文');
+        }else{
+          await releaseLease();acquired=false;
+          report('SQLite 已有不同修改，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
+        }
+      }else{
+        source.clear();source.load(snapshot,path);saveBlocked=false;
+      }
       if(active)await fetchPage();
-      report('已取得编辑权并重新读取 SQLite','ok');
+      report('已取得编辑权并核对 SQLite','ok');
     }
-  }catch(error){report('编辑权操作失败：'+error.message,'error');if(leaseState().held)await releaseLease().catch(()=>{});}
-  finally{leaseTransition=false;syncLeaseUI();}
+  }catch(error){
+    if(acquired&&ownsLease())await releaseLease().catch(()=>{});
+    report('编辑权操作未确认：'+error.message+'；未保存正文仍保留','error');
+  }finally{leaseTransition=false;syncLeaseUI();}
 });
 
 async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={}}={}){
@@ -976,8 +1034,8 @@ function scheduleStructureSave(){
   clearTimeout(saveTimer);
   saveTimer=setTimeout(()=>{saveTimer=null;void flushStructure();},850);
 }
-async function flushStructure(){
-  if(!canWrite()||rebuilding||saving||saveBlocked||!acknowledged||!acknowledgedText||!bound)return;
+async function flushStructure({handoff=false}={}){
+  if(!(handoff?ownsLease():canWrite())||rebuilding||saving||saveBlocked||!acknowledged||!acknowledgedText||!bound)return;
   const source=$('#workspace #editor')?.v2SourcePort;
   if(!source?.getState().loaded||source.getWorkspace()!==bound)return;
   const current=structureCopy(source.getStructureRows());
@@ -1196,6 +1254,7 @@ document.addEventListener('v2-cm-session',event=>{
     acknowledged=structureCopy(port?.getStructureRows()||[]);
     acknowledgedText=textCopy(port?.getBlocks()||[]);
   }
+  if(['load','clear','saved','edit','structure'].includes(kind))recoveryControl.hidden=!dirty;
   if(kind==='saved'&&agView==='note-match'&&active&&logicalState&&selectedTable==='logical_block')renderGrid(logicalState);
   if(kind==='structure'||kind==='edit'){
     selectedMedia=null;

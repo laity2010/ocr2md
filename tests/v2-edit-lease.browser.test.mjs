@@ -47,5 +47,60 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   await edit(b,'SECOND ');
   await b.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},'SECOND '+updated,{timeout:30000});
   console.log('WP09B2_BROWSER_PASS',name,'two hostnames; read-only transaction rejection; persisted text; release and reload');
+  if(process.env.WP09B3==='1'){
+   const waitHeld=(page,value)=>page.waitForFunction(value=>document.querySelector('#v2-edit-right').dataset.editable===String(value)&&!document.querySelector('#v2-edit-right').disabled,value,{timeout:20000});
+   const waitSaved=(page,text)=>page.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},text,{timeout:30000});
+   const clickRight=page=>page.locator('#v2-edit-right').click();
+   // One click before debounce: freeze, flush, then release.
+   await b.evaluate(()=>{const p=document.querySelector('#workspace #editor').v2SourcePort; p.getEditorView().dispatch({changes:{from:0,insert:'HANDOFF '},userEvent:'input.type'});document.querySelector('#v2-edit-right').click();});
+   const handed='HANDOFF SECOND '+updated;
+   await waitHeld(b,false);await waitSaved(b,handed);
+   await clickRight(a);await waitHeld(a,true);assert.equal((await state(a)).text,handed);
+   // Simulate actual invalidated token on the test server, not a fake UI response.
+   async function loseWithDraft(page,prefix){
+     const renew=page.waitForRequest(r=>r.url().endsWith('/edit-renew'));
+     const reply=page.waitForResponse(r=>r.url().endsWith('/edit-renew'));
+     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+     const h=(await renew).headers();assert.equal((await reply).status(),200);
+     const base=new URL(page.url()).origin;
+     const released=await page.request.post(base+'/labs/lab-ocr-v2/api/mineru-base/edit-release',{
+       headers:{Origin:base,'X-OCR2MD-Edit-Session':h['x-ocr2md-edit-session'],'X-OCR2MD-Edit-Token':h['x-ocr2md-edit-token']},
+       data:{workspace:cfg.folder}
+     });
+     assert.equal(released.status(),200);
+     // Queue a real draft before discovering the invalidation; no valid writer remains.
+     const before=(await state(page)).text;
+     await edit(page,prefix);
+     await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+     await waitHeld(page,false);
+     const draft=prefix+before;
+     assert.equal((await state(page)).text,draft);assert.equal((await state(page)).state.dirty,true);
+     assert.equal((await state(page)).readOnly,true);assert(await page.locator('#v2-edit-recovery').isVisible());
+     return draft;
+   }
+   const draft=await loseWithDraft(a,'RECOVER ');
+   const history=(await state(a)).state.undo;
+   await clickRight(a);await waitHeld(a,true);await waitSaved(a,draft);
+   assert.equal((await state(a)).state.undo,history);
+   // Competing writer actually saves while original draft is frozen.
+   const conflict=await loseWithDraft(a,'LOCAL ');
+   await clickRight(b);await waitHeld(b,true);assert.equal((await state(b)).text,draft);
+   await edit(b,'REMOTE ');const remote='REMOTE '+draft;await waitSaved(b,remote);
+   await clickRight(b);await waitHeld(b,false);
+   await clickRight(a);
+   await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false'&&!document.querySelector('#v2-edit-right').disabled,null,{timeout:20000});
+   assert.equal((await state(a)).text,conflict);assert.equal((await state(a)).state.dirty,true);
+   // Recovery export is explicit and contains exactly the frozen draft and baseline.
+   const dl=a.waitForEvent('download');
+   await a.locator('#v2-edit-recovery').click();
+   const download=await dl;
+   const {readFile}=await import('node:fs/promises');
+   const saved=JSON.parse(await readFile(await download.path(),'utf8'));
+   assert.equal(saved.markdown,conflict);assert.equal(saved.workspace,cfg.folder);
+   assert.equal(saved.schema,'ocr2md-v2-edit-recovery/v1');assert(Array.isArray(saved.acknowledgedText));assert(!('token' in saved));
+   await clickRight(b);await waitHeld(b,true);assert.equal((await state(b)).text,remote);
+   console.log('WP09B3_BROWSER_PASS',name,'dirty release; revoked token recovery; competing write preserved; export');
+  }
+
  }finally{await browser?.close();lines.close();proc.kill();}
 }

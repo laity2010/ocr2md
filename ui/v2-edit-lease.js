@@ -1,7 +1,7 @@
 /** V2 client of Frame's shared server lease. No persistence, per-tab identity. */
 const api='/labs/lab-ocr-v2/api/mineru-base/';
 const session=Array.from(crypto.getRandomValues(new Uint8Array(24)),v=>v.toString(16).padStart(2,'0')).join('');
-let workspace='',token='',deadline=0,timer=null,revision=0,listener=()=>{},busy=false;
+let workspace='',token='',deadline=0,timer=null,revision=0,listener=()=>{},busy=false,renewing=false;
 const notify=()=>listener();
 export const leaseState=()=>({workspace,held:!!token&&Date.now()<deadline,busy});
 export function leaseHeaders(book){
@@ -11,19 +11,23 @@ export function leaseHeaders(book){
 export function observeLease(fn){listener=fn;}
 async function call(op,book,secret=''){
   const start=Date.now();
-  const res=await fetch(api+'edit-'+op,{method:'POST',credentials:'same-origin',cache:'no-store',
+  const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+  const res=await fetch(api+'edit-'+op,{method:'POST',credentials:'same-origin',cache:'no-store',signal:controller.signal,
     headers:{'Content-Type':'application/json','X-OCR2MD-Edit-Session':session,...(secret?{'X-OCR2MD-Edit-Token':secret}:{})},
     body:JSON.stringify({workspace:book})});
   const data=await res.json();
   if(!res.ok){const e=Error(data?.error||'HTTP '+res.status);e.reason=data?.reason;e.status=res.status;throw e;}
   return {data,start};
+  }finally{clearTimeout(timeout);}
 }
 function stop(){clearTimeout(timer);timer=null;}
 function schedule(){stop();if(token)timer=setTimeout(()=>void heartbeat(),20000);}
 function lose(){stop();token='';deadline=0;notify();}
 export function rejectLease(book){if(book===workspace)lose();}
 export async function heartbeat(){
-  if(!token||busy)return;
+  if(!token||busy||renewing)return;
+  renewing=true;
   const book=workspace,secret=token,stamp=revision;
   try{
     const {data,start}=await call('renew',book,secret);
@@ -32,7 +36,7 @@ export async function heartbeat(){
     if(deadline<=Date.now())lose();else{notify();schedule();}
   }catch{
     if(stamp===revision&&secret===token)lose();
-  }
+  }finally{renewing=false;}
 }
 export async function releaseLease(){
   if(busy)throw Error('编辑权请求尚未结束');
