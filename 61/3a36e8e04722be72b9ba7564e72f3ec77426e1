@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"75241e72a0234be799c211f40660eeea","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"613a36e8e04722be72b9ba7564e72f3ec77426e1","event":"START","utc":"2026-12-02T07:52:26.478704+00:00","wp":"WP09D2-ROLLBACK","goal":"保全已阻塞D2后，通过普通回退提交恢复到已发布D1完整树；不改线上D1及用户数据，不改写远端历史；复验基线和发布身份","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"75241e72a0234be799c211f40660eeea","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"613a36e8e04722be72b9ba7564e72f3ec77426e1","event":"RUN_START","utc":"2026-12-02T07:52:48.220849+00:00","phase":"wp09d2-rollback-restore","step":"0a8fde38e494460c8356cf6d59f72087"}
