@@ -222,7 +222,16 @@ export function mountV2PDF(host,{toolbar}={}){
   const onSession=event=>{
     if(event.detail?.kind==='clear')clear();
     if(event.detail?.book!==workspace)return;
-    if(event.detail?.kind==='structure')updateStructure(source()?.getStructureRows());
+    if(event.detail?.kind==='structure'||event.detail?.kind==='load'&&projection){
+      try{updateStructure(source()?.getStructureRows());}
+      catch(error){
+        // A changed source identity cannot reuse old geometry. Keep the
+        // PDF itself and disable unverified covers rather than clear it.
+        projection=null;mappingReason=error.message;
+        native?.setOverlays({level:'off'});
+        notify('仅原文 · '+mappingReason,'warning');
+      }
+    }
     if(['load','edit','structure','saved'].includes(event.detail?.kind))syncTextEmpty();
   };
   document.addEventListener('v2-sync-focus',onFocus);

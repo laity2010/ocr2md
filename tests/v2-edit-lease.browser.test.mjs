@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {chromium,webkit} from 'playwright';
+import {writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {makePDF} from './v2-pdf-fixture.mjs';
 for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
  const proc=spawn('python3',['tests/test_v2_edit_lease_http.py','--serve'],{stdio:['ignore','pipe','inherit']});
  const lines=createInterface({input:proc.stdout});
  let browser;
  try{
   const cfg=await new Promise((resolve,reject)=>{lines.once('line',line=>{try{resolve(JSON.parse(line));}catch(e){reject(e);}});proc.once('exit',code=>reject(Error('fixture exit '+code)));});
+  writeFileSync(join(cfg.folder,'lease-test.pdf'),makePDF(cfg.pageSizes));
   browser=await engine.launch({headless:true});
   const openMode=async page=>{
    if(await page.locator('#workspace').isVisible()){
@@ -91,6 +95,14 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false');
   // Hold the AG read open after successful acquisition. The checkbox
   // must settle independently of this potentially slow full-table response.
+  const pdfHost='#workspace .ocr-preview-pdf-host';
+  await b.waitForFunction(sel=>document.querySelector(sel)?.v2PDFPort?.getState().loaded,pdfHost,{timeout:45000});
+  const pdfBefore=await b.evaluate(sel=>{
+    const port=document.querySelector(sel).v2PDFPort;
+    window.__leasePDF=port.getV1Preview();
+    return port.getState();
+  },pdfHost);
+  assert.equal(pdfBefore.mappingReady,true);
   const acquireBox=await openMode(b);
   let unblock,started;
   const blocked=new Promise(resolve=>{unblock=resolve;});
@@ -106,6 +118,16 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   }finally{unblock();await b.unroute(stateRoute);}
   await backToBook(b);
   await b.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='true',null,{timeout:30000});
+  const pdfAfter=await b.evaluate(sel=>{
+    const port=document.querySelector(sel).v2PDFPort;
+    return {...port.getState(),same:port.getV1Preview()===window.__leasePDF};
+  },pdfHost);
+  assert.equal(pdfAfter.same,true);
+  assert.equal(pdfAfter.loaded,true);
+  assert.equal(pdfAfter.currentPage,pdfBefore.currentPage);
+  assert.equal(pdfAfter.pageCount,pdfBefore.pageCount);
+  assert.equal(pdfAfter.mappingReady,true);
+  console.log('WP09C2R_PDF_PASS',name,'same real PDF.js, current page, mapping; SQL text refreshed');
   console.log('WP09C1_CONTROL_PASS',name,'no SQL reload on settings reentry; busy reason persists; slow AG read does not lock checkbox');
   assert.equal((await state(b)).text,updated);assert.equal((await state(a)).readOnly,true);
   await edit(a,'BLOCKED AGAIN ');assert.equal((await state(a)).text,updated);

@@ -331,11 +331,8 @@ export function mountV2Source(host){
     }),
   ];
   editor=new EditorView({state:EditorState.create({doc:'',extensions}),parent:host});
-  const load=(snapshot,workspace)=>{
-    if(!workspace||typeof workspace!=='string')throw Error('WP04: missing authorized workspace');
-    if(loaded&&book===workspace)return false; // never discard unsaved edits during refresh
-    const created=composeBlockSource(snapshot); // validate BEFORE touching current editor
-    const next=EditorState.create({doc:created.source,extensions});
+  const installSnapshot=(snapshot,workspace,created,anchor=0)=>{
+    const next=EditorState.create({doc:created.source,selection:{anchor},extensions});
     loaded=false; // state replacement is not a user edit/history step
     ownedLF=snapshot.schema==='v2-logical-md/v3';
     editor.setState(next);
@@ -345,6 +342,26 @@ export function mountV2Source(host){
     persistedTextSignature=textSignature(logicalTextRows(created.source,blocks));
     loaded=true;dirty=false;selectedId=null;selectedLine=null;editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});documentChanged();refresh();emit('load');
     return true;
+  };
+  const load=(snapshot,workspace)=>{
+    if(!workspace||typeof workspace!=='string')throw Error('WP04: missing authorized workspace');
+    if(loaded&&book===workspace)return false;
+    return installSnapshot(snapshot,workspace,composeBlockSource(snapshot));
+  };
+  // Same-book synchronization is distinct from switching directories. Never
+  // publish a clear event or discard dirty text, and retain history on a no-op.
+  const refreshPersistedSnapshot=(snapshot,workspace)=>{
+    if(!loaded||book!==workspace||dirty)throw Error('同文档正文未处于可安全同步的干净状态');
+    const created=composeBlockSource(snapshot);
+    const rows=logicalTextRows(created.source,created.blocks);
+    const identity=rs=>JSON.stringify(rs.map(r=>[r.logicalId,r.baseBlockId,r.blockType]));
+    if(ownedLF===(snapshot.schema==='v2-logical-md/v3')&&signature(created.blocks)===signature(blocks)&&
+       textSignature(rows)===textSignature(actualText())&&identity(created.blocks)===identity(blocks))return false;
+    const pos=editor.state.selection.main.head;
+    const old=logicalAtOffset(blocks,pos);
+    const replacement=old&&created.blocks.find(r=>r.logicalId===old.logicalId);
+    const anchor=replacement?Math.min(replacement.to,replacement.from+Math.max(0,pos-old.from)):Math.min(pos,created.source.length);
+    return installSnapshot(snapshot,workspace,created,anchor);
   };
   const clear=()=>{
     if(!loaded&&!book)return;
@@ -608,7 +625,7 @@ export function mountV2Source(host){
       editor.focus();return true;
     },
     setEditGuard(fn){canEdit=fn;if(editor.state.readOnly===canEdit())editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});refresh();},
-    load,clear,locateSourceLine,locateLogicalId,setFocusedId:id=>setFocused(blocks.find(row=>row.logicalId===id)),
+    load,refreshPersistedSnapshot,clear,locateSourceLine,locateLogicalId,setFocusedId:id=>setFocused(blocks.find(row=>row.logicalId===id)),
     applyDrag,countMultiline,normalizeLines,applyTableRecovery,
     deleteLogicalLine,insertPdfText,getStructureRows:()=>blocks.map(({logicalId,parentId,logicalOrder,p,b,s})=>({
       logicalId,parentId,logicalOrder,p,b,s})),
