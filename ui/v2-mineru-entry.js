@@ -147,6 +147,7 @@ function focusAGBreak(port,focus){
   paintBreak(index,row?resolveBreakPair(index,row)??[]:[]);
 }
 const breakReviewCell=createBlockBreakReviewCell((row,decision)=>{
+  const run=()=>{
   try{
     const source=sourceForNotes();
     if(agView!=='block-break'||!source?.getState().loaded||source.getState().dirty||saving||saveBlocked||rebuilding)
@@ -159,6 +160,8 @@ const breakReviewCell=createBlockBreakReviewCell((row,decision)=>{
     paintBreak(latest,current?resolveBreakPair(latest,current)??[]:[]);
     report(plan.updates.length?'断块已合并 · 后块保留空行 · 正文可撤销':'断块审阅 · '+decision+' · 仅当前会话','ok');
   }catch(error){report(error.message,'warning');}
+  };
+  if(decision==='断块合并'&&autoMode)void autoEdit(run,{guardDoc:true}).catch(error=>report(error.message,'warning'));else run();
 });
 let mediaAll=true,mediaController=null,mediaBook=null,mediaActive=false,mediaQueued=false,savedMediaFilter=null;
 let selectedMedia=null;
@@ -288,9 +291,76 @@ function persistedDirectory(){
 function report(message,kind='info'){status.publish(message,kind);}
 // WP09C: the directory Settings preview owns the entire edit-right UI.
 const preferenceKey='ocr2md.v2.open-exclusive';
-let openExclusive=true;
-try{openExclusive=sessionStorage.getItem(preferenceKey)!=='false';}catch{}
+let openExclusive=true,autoMode=true;
+try{const pref=sessionStorage.getItem(preferenceKey);autoMode=pref===null;openExclusive=pref!=='false';}catch{}
+let autoTimer=null,autoRequest=null,autoEpoch=0,autoTouched=0,autoForced=false,autoOperations=0;
+const autoSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function currentAutoBook(path){
+  const source=sourceForNotes();
+  return autoMode&&!!path&&path===bound&&path===persistedDirectory()&&source?.getWorkspace()===path&&source.getState().loaded;
+}
+function autoVisible(){
+  return !document.hidden&&(Boolean($('#workspace')?.getClientRects().length)||Boolean($('#v2-sql-actions-dialog')?.open));
+}
+function autoActivity(){
+  if(!autoMode)return;
+  autoTouched=Date.now();autoForced=false;
+  scheduleAutoYield();
+}
+function scheduleAutoYield(force=false){
+  clearTimeout(autoTimer);autoTimer=null;
+  if(!autoMode||!ownsLease())return;
+  if(force)autoForced=true;
+  const wait=autoForced?20:Math.max(20,6000-(Date.now()-autoTouched));
+  autoTimer=setTimeout(async()=>{
+    autoTimer=null;
+    if(!autoMode||!ownsLease())return;
+    // A visible confirmation dialog pins the lease until close; an async
+    // operation pins it regardless of visibility. No release mid-write.
+    if(leaseTransition||saving||rebuilding||pending||leaseState().busy||autoOperations||
+       mediaController?.busy||sourceForNotes()?.getState().asyncEditPending||
+       (!autoForced&&$('#v2-sql-actions-dialog')?.open)){
+      autoTimer=setTimeout(()=>scheduleAutoYield(),500);return;
+    }
+    if(!autoForced&&Date.now()-autoTouched<6000){scheduleAutoYield();return;}
+    await changeEditingRight(false,true);
+  },wait);
+}
+function demandAutoLease(){
+  if(!autoMode)return Promise.resolve(canWrite());
+  const path=bound,epoch=autoEpoch;
+  if(!currentAutoBook(path)||!autoVisible())return Promise.resolve(false);
+  autoActivity();
+  if(canWrite())return Promise.resolve(true);
+  if(autoRequest)return autoRequest;
+  const deadline=Date.now()+95000;
+  autoRequest=(async()=>{
+    while(currentAutoBook(path)&&epoch===autoEpoch&&autoVisible()&&Date.now()<deadline){
+      if(canWrite())return true;
+      if(leaseTransition||saving||rebuilding||pending||leaseState().busy){await autoSleep(300);continue;}
+      const result=await changeEditingRight(true,true);
+      if(result==='busy'){await autoSleep(800);continue;}
+      return result==='held'&&currentAutoBook(path)&&canWrite();
+    }
+    return false;
+  })().finally(()=>{
+    autoRequest=null;
+    if(ownsLease()){autoTouched=Date.now();scheduleAutoYield(document.hidden);}
+  });
+  return autoRequest;
+}
+async function autoEdit(run,{guardDoc=false}={}){
+  if(!autoMode)return run();
+  const source=sourceForNotes(),path=bound,doc=source?.getDoc();
+  if(!await demandAutoLease())throw Error('未取得编辑权；当前操作未执行');
+  if(!currentAutoBook(path)||source!==sourceForNotes()||guardDoc&&doc!==source.getDoc())
+    throw Error('正文已同步，请重新选择后执行');
+  autoOperations++;
+  try{return await run();}
+  finally{autoOperations--;autoActivity();}
+}
 function setOpenExclusive(value){
+  autoMode=false;autoEpoch++;clearTimeout(autoTimer);autoTimer=null;
   openExclusive=value;
   try{sessionStorage.setItem(preferenceKey,String(value));}catch{}
 }
@@ -317,11 +387,11 @@ let previousOwnership=false;
 function syncLeaseUI(){
   const source=$('#workspace #editor')?.v2SourcePort;
   const owns=ownsLease();
-  if(previousOwnership&&!owns&&!leaseTransition)setLeaseFeedback(bound,'编辑权已失效。请勾选重新申请；有未保存正文时保留内存并可导出副本。','warning');
+  if(previousOwnership&&!owns&&!leaseTransition)setLeaseFeedback(bound,autoMode?'编辑权已中断；点击源码窗自动恢复，未保存正文保留。':'编辑权已失效。请勾选重新申请；有未保存正文时保留内存并可导出副本。','warning');
   source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
   const selected=directoryField?.value||'';
   const current=!!bound&&selected===bound&&source?.getState().loaded&&source.getWorkspace()===bound;
-  editControl.checked=current?owns:openExclusive;
+  editControl.checked=current?owns:!autoMode&&openExclusive;
   editControl.disabled=Boolean(leaseTransition||leaseState().busy||pending||rebuilding||saving||directoryField?.disabled);
   editControl.dataset.editable=String(canWrite());
   editHint.textContent=current
@@ -335,6 +405,8 @@ function syncLeaseUI(){
     editHint.dataset.kind='info';
     if(editControl.disabled&&selected)editHint.textContent=saving?'正在保存正文，保存完成后可切换编辑权。':pending?'正在打开工作目录…':'正在处理编辑权，请稍候…';
   }
+  if(autoMode&&leaseFeedback?.path!==selected){editHint.textContent=current?'自动编辑权 · 点击源码窗或编辑功能申请，空闲保存后释放。':'已有 SQL 默认只读打开，编辑时自动申请。';}
+  if(autoMode&&$('#v2-sql-actions-dialog')?.open)refreshSQLActionAvailability();
   recoveryControl.hidden=!source?.getState().dirty;
   if(previousOwnership&&!owns&&source?.getState().dirty){
     clearTimeout(saveTimer);saveTimer=null;
@@ -378,11 +450,12 @@ async function reconcileDraft(source,snapshot){
   }
   return false;
 }
-editControl.addEventListener('change',async()=>{
-  const requested=editControl.checked,selected=directoryField?.value||'';
+async function changeEditingRight(requested,automatic=false){
+  const selected=directoryField?.value||'';
   const path=bound,source=sourceForNotes();
-  if(leaseTransition||rebuilding||pending||saving){syncLeaseUI();return;}
-  if(!path||selected!==path||!source?.getState().loaded){
+  if(leaseTransition||rebuilding||pending||saving){syncLeaseUI();return 'busy';}
+  if(!path||(!automatic&&selected!==path)||!source?.getState().loaded){
+    if(automatic)return 'error';
     setOpenExclusive(requested);leaseFeedback=null;
     syncLeaseUI();
     // Retry a verified saved directory after selecting exclusive mode, e.g.
@@ -391,8 +464,8 @@ editControl.addEventListener('change',async()=>{
       await ensureBase(selected);
     return;
   }
-  setOpenExclusive(requested);
-  setLeaseFeedback(path,requested?'正在申请独占编辑权…':'正在保存并释放编辑权…');
+  if(!automatic)setOpenExclusive(requested);
+  setLeaseFeedback(path,requested?'正在核对编辑权…':'正在保存并释放编辑权…');
   leaseTransition=true;syncLeaseUI();
   let acquired=false;
   try{
@@ -405,10 +478,10 @@ editControl.addEventListener('change',async()=>{
           report('未确认全部保存，未主动释放编辑权；正文仍保留','warning');return;
         }
       }
-      await releaseLease();setLeaseFeedback(path,'已保存并释放编辑权。当前只读，可重新勾选申请。','ok');report('已保存并释放编辑权 · 只读浏览','ok');
+      await releaseLease();setLeaseFeedback(path,automatic?'已保存 · 自动释放编辑权':'已保存并释放编辑权。当前只读，可重新勾选申请。','ok');report('已保存并释放编辑权 · 只读浏览','ok');return 'released';
     }else if(requested&&!ownsLease()){
       acquired=await acquireLease(path);
-      if(!acquired){setLeaseFeedback(path,'另一会话正在独占此 SQL。请在持权页面取消独占，或关闭该页面后待租约到期（最长 90 秒），再勾选重试。','warning');report('另一会话持有编辑权 · 保持只读','warning');return;}
+      if(!acquired){setLeaseFeedback(path,automatic?'另一会话正在保存或编辑，自动等待释放。':'另一会话正在独占此 SQL。请在持权页面取消独占，或关闭该页面后待租约到期（最长 90 秒），再勾选重试。','warning');report(automatic?'另一会话持有编辑权 · 自动等待':'另一会话持有编辑权 · 保持只读','warning');return 'busy';}
       setLeaseFeedback(path,'已取得租约，正在核对 SQL 正文…');syncLeaseUI();
       if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
       const snapshot=await request('markdown',path,{timeout:45000});
@@ -422,16 +495,43 @@ editControl.addEventListener('change',async()=>{
       }else{
         source.refreshPersistedSnapshot(snapshot,path);saveBlocked=false;rememberRevision(snapshot);
       }
-      setLeaseFeedback(path,'已取得独占编辑权。取消勾选将保存并释放。','ok');
+      setLeaseFeedback(path,automatic?'已取得编辑权 · 空闲保存后释放。':'已取得独占编辑权。取消勾选将保存并释放。','ok');
       if(active)void fetchPage();
-      report('已取得编辑权并核对 SQLite','ok');
+      report('已取得编辑权并核对 SQLite','ok');return 'held';
     }
   }catch(error){
     if(acquired&&ownsLease())await releaseLease().catch(()=>{});
     setLeaseFeedback(path,'编辑权操作未确认：'+(error.name==='AbortError'?'请求超时，请重试':error.message)+'；未保存正文仍保留。','error');
     report('编辑权操作未确认：'+error.message+'；未保存正文仍保留','error');
-  }finally{if(!requested&&ownsLease())setOpenExclusive(true);leaseTransition=false;syncLeaseUI();}
+  }finally{if(!automatic&&!requested&&ownsLease())setOpenExclusive(true);leaseTransition=false;syncLeaseUI();}
+}
+editControl.addEventListener('change',()=>void changeEditingRight(editControl.checked));
+const editorIntent=event=>{
+  if(autoMode&&event.target?.closest?.('#workspace #editor, #workspace .ocr-source-pane #v2-source-search'))
+    void demandAutoLease();
+};
+document.addEventListener('pointerdown',editorIntent,true);
+document.addEventListener('focusin',editorIntent,true);
+document.addEventListener('keydown',event=>{
+  if(!autoMode||!event.target?.closest?.('#workspace #editor .cm-content'))return;
+  if(event.key.length===1&&!event.metaKey&&!event.ctrlKey||['Backspace','Delete','Enter'].includes(event.key)){
+    if(!canWrite()){event.preventDefault();report('正在核对编辑权 · 本次输入未执行','warning');}
+    void demandAutoLease();
+  }
+},true);
+document.addEventListener('beforeinput',event=>{
+  if(!autoMode||!event.target?.closest?.('#workspace #editor .cm-content'))return;
+  if(!canWrite()){event.preventDefault();report('正在核对编辑权 · 本次输入未执行','warning');}
+  void demandAutoLease();
+},true);
+document.addEventListener('visibilitychange',()=>{
+  if(!autoMode)return;
+  if(document.hidden){autoEpoch++;scheduleAutoYield(true);}
+  else if(sourceForNotes()?.getState().dirty||document.activeElement?.closest?.('#workspace #editor'))void demandAutoLease();
 });
+window.addEventListener('online',()=>{if(autoMode&&sourceForNotes()?.getState().dirty)void demandAutoLease();});
+window.addEventListener('blur',()=>{if(autoMode){autoEpoch++;scheduleAutoYield(true);}});
+
 
 async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={},timeout=0}={}){
   const url=API+operation+(method==='GET'?('?'+new URLSearchParams({workspace,offset:String(offset),table,...query})):'');
@@ -660,6 +760,7 @@ function sqlActionsDialog(){
   const buttons=document.createElement('div');buttons.className='v2-sql-actions-buttons';
   buttons.append(importBtn,rebuildBtn,normalizeBtn,repairBtn);
   dialog.append(heading,info,buttons,warning,close);
+  dialog.addEventListener('close',()=>{if(autoMode)autoActivity();});
   document.body.append(dialog);
   return dialog;
 }
@@ -675,6 +776,15 @@ function openSQLActions(){
   rebuild.dataset.confirm='';rebuild.textContent='初始化逻辑表（覆盖编辑）';
   dialog.querySelector('.v2-sql-actions-info').textContent=workspace?
     '当前工作目录：'+workspace:'请先在全局设置中绑定并验证工作目录';
+  if(!dialog.open)dialog.showModal();
+  refreshSQLActionAvailability();
+  if(autoMode&&workspace)void demandAutoLease().then(()=>refreshSQLActionAvailability());
+}
+function refreshSQLActionAvailability(){
+  const dialog=$('#v2-sql-actions-dialog');if(!dialog?.open)return;
+  const workspace=bound&&bound===persistedDirectory()?bound:'';
+  const normal=dialog.querySelector('.v2-sql-action-normalize');
+  const tableRepair=dialog.querySelector('.v2-sql-action-table-repair');
   const busy=!canWrite()||rebuilding||saving||Boolean(pending)||
     Boolean($('#workspace #editor')?.v2SourcePort?.getState().dirty);
   for(const selector of ['.v2-sql-action-import','.v2-sql-action-rebuild']){
@@ -687,7 +797,6 @@ function openSQLActions(){
     normal.title='真实换行模式不允许单行整理';
     tableRepair.title='真实换行模式表格修复待兼容验收';
   }
-  if(!dialog.open)dialog.showModal();
 }
 async function importBaseFromMineru(){
   const path=bound;
@@ -962,7 +1071,16 @@ function renderGrid(state){
       filterValueGetter:p=>c.field==='pbs'?(/^p\d+/.exec(p.data?.pbs??'')?.[0]??''):String(p.data?.[c.field]??''),
       suppressHeaderMenuButton:true,suppressHeaderFilterButton:false}));
   }else if(mediaView){
-    columns=mediaColumns(media).map(c=>({...c,resizable:true,filter:EnumCheckboxFilter,
+    columns=mediaColumns(media).map(c=>({...c,
+      ...(c.field==='action'?{cellRenderer:params=>{
+        const button=media.actionCell(params),handler=button?.onclick;
+        if(typeof handler==='function')button.onclick=event=>{
+          event.stopPropagation();
+          if(!autoMode||canWrite()){autoActivity();return handler(event);}
+          void autoEdit(()=>{if(mediaController!==media)throw Error('媒体视图已变化');handler(event);},{guardDoc:true}).catch(error=>report(error.message,'warning'));
+        };
+        return button;
+      }}:{}),resizable:true,filter:EnumCheckboxFilter,
       filterValueGetter:p=>c.field==='pbs'?(/^p\d+/.exec(p.data?.pbs??'')?.[0]??''):String(p.data?.[c.field]??''),
       suppressHeaderMenuButton:true,suppressHeaderFilterButton:false}));
   }else if(breakView){
@@ -1009,7 +1127,7 @@ function renderGrid(state){
       noteSession.configure(config);noteFocusKey=null;savedNoteFilter=null;
       port.setFilterModel(null);renderGrid(logicalState);
       report('注释格式已应用并重新识别 · 仅当前会话','ok');
-    },onStatus:report,onConvert:convertMatchedNotes,onInlineMath:completeInlineMath,onDownloadAll:()=>getMediaController().downloadAll(),onMediaScan:()=>getMediaController().scan(),onNormalizeMedia:normalizeMediaMarkdown,onOrganizeTable:organizeTableMarkdown,onInsertMedia:insertSelectedMedia,
+    },onStatus:report,onConvert:()=>autoEdit(convertMatchedNotes),onInlineMath:()=>autoEdit(completeInlineMath),onDownloadAll:()=>autoEdit(()=>getMediaController().downloadAll()),onMediaScan:()=>getMediaController().scan(),onNormalizeMedia:()=>autoEdit(normalizeMediaMarkdown),onOrganizeTable:()=>autoEdit(organizeTableMarkdown,{guardDoc:true}),onInsertMedia:()=>autoEdit(insertSelectedMedia,{guardDoc:true}),
   });
   noteToolbar?.setVisible(noteView||latexView||mediaView||tableView,tableView?'table':mediaView?'media':latexView?'latex':'note-match');
   let view=null;
@@ -1249,7 +1367,7 @@ async function ensureBase(path,{startup=false}={}){
     }
     if(!state.exists)throw Error('SQLite 未建立');
     const alreadyOpen=sourceBefore?.getWorkspace()===path;
-    if(!alreadyOpen&&openExclusive){leaseTransition=true;setLeaseFeedback(path,'正在申请独占编辑权…');syncLeaseUI();try{const acquired=await acquireLease(path);setLeaseFeedback(path,acquired?'已取得独占编辑权。取消勾选将保存并释放。':'另一会话正在独占此 SQL。请在持权页面释放，或关闭后待租约到期（最长 90 秒），再勾选重试。',acquired?'ok':'warning');}catch(error){setLeaseFeedback(path,'编辑权不可用：'+error.message+'；可勾选重试。','warning');report('编辑权不可用，继续只读：'+error.message,'warning');}}
+    if(!alreadyOpen&&openExclusive&&(!autoMode||state.logicalCount===0&&state.paraBlockCount>0)){leaseTransition=true;setLeaseFeedback(path,'正在申请独占编辑权…');syncLeaseUI();try{const acquired=await acquireLease(path);setLeaseFeedback(path,acquired?'已取得独占编辑权。取消勾选将保存并释放。':'另一会话正在独占此 SQL。请在持权页面释放，或关闭后待租约到期（最长 90 秒），再勾选重试。',acquired?'ok':'warning');}catch(error){setLeaseFeedback(path,'编辑权不可用：'+error.message+'；可勾选重试。','warning');report('编辑权不可用，继续只读：'+error.message,'warning');}}
     if(state.logicalCount===0 && state.paraBlockCount>0&&leaseState().held&&leaseState().workspace===path){
       // An older WP00/WP02 database may have a valid immutable base but an
       // empty logical table. Complete it through the same confirmed import
@@ -1276,6 +1394,7 @@ async function ensureBase(path,{startup=false}={}){
     if(bound!==path){logicalState=null;showAllLogical=false;lastFocus=null;
       renderedSchema='';renderedDataTable='';renderedRows=[];agView='frame';savedLogicalFilter=null;savedLineFilter=null;tableAll=true;savedTableFilter=null;resetMedia();breakAll=true;breakFocus=null;savedBreakFilter=null;breakSession.reset();paintBreak(null,[]);latexAll=true;latexEvidence=[];latexIndex=null;latexRaw=null;latexRows=[];latexFocus=null;savedLatexFilter=null;noteAll=true;noteSession.reset();noteToolbar?.reset();noteFocusKey=null;savedNoteFilter=null;clearTimeout(saveTimer);saveTimer=null;saveBlocked=false;}
     bound=path;
+    if(autoMode){autoEpoch++;autoTouched=Date.now();autoForced=false;}
     leaseTransition=false;syncLeaseUI();
     if(!alreadyOpen){acknowledged=structureCopy(port.getStructureRows());acknowledgedText=textCopy(port.getBlocks());}
     // PDF evidence is separate and strictly read-only; never discard live
@@ -1327,7 +1446,7 @@ async function ensureBase(path,{startup=false}={}){
     }
     if(active)void fetchPage();
   }catch(error){report('V2 两表初始化失败：'+error.message,'error');}
-  finally{pending=null;leaseTransition=false;syncLeaseUI();}
+  finally{pending=null;leaseTransition=false;syncLeaseUI();if(autoMode&&ownsLease())autoActivity();}
 }
 // CM6/Markdown/PDF focus selects the logical PBS p, not the SQL row page.
 // A checked '全部' keeps every row visible while focus/highlight still follows.
@@ -1388,6 +1507,7 @@ document.addEventListener('v2-cm-session',event=>{
   if(['load','clear','saved','edit','structure'].includes(kind))recoveryControl.hidden=!dirty;
   if(kind==='saved'&&agView==='note-match'&&active&&logicalState&&selectedTable==='logical_block')renderGrid(logicalState);
   if(kind==='structure'||kind==='edit'){
+    if(autoMode)autoActivity();
     selectedMedia=null;
     overlayCMStructure();
     if(active&&selectedTable==='logical_block'&&logicalState)renderGrid(logicalState);
