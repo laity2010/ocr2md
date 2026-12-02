@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"a556286579a8456cb312c99bbb93ac23","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"af318aa54a22b860e23b9b94e367830fb8459b3f","event":"START","utc":"2026-12-02T06:56:45.356361+00:00","wp":"WP09C2R2","goal":"同文档干净快照更新CM6而不清空PDF；无变化保留历史，变化保留逻辑光标，脏草稿拒绝替换；双浏览器真实SQL和PDF交接回归","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"a556286579a8456cb312c99bbb93ac23","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"af318aa54a22b860e23b9b94e367830fb8459b3f","event":"RUN_START","utc":"2026-12-02T06:57:41.169904+00:00","phase":"wp09c2r2-build","step":"3fc2bca863ff4a83940e3d06bdcc8996"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"a556286579a8456cb312c99bbb93ac23","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"af318aa54a22b860e23b9b94e367830fb8459b3f","event":"RUN_EXIT","utc":"2026-12-02T06:57:50.187366+00:00","phase":"wp09c2r2-build","step":"3fc2bca863ff4a83940e3d06bdcc8996","exit_code":0}
