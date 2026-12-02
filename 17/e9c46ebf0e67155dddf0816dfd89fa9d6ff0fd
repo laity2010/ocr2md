@@ -11,3 +11,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"c271cd6315b44f2da7ed907f613974c9","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"c271cd6315b44f2da7ed907f613974c9","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"17e9c46ebf0e67155dddf0816dfd89fa9d6ff0fd","event":"END","utc":"2026-12-02T06:30:11.215740+00:00","result":"FAIL","commit":"3f048353ef886e958b0f0036a7528d8d2fad54d0","evidence":"wp09c2-build exit=0; wp09c2-test exit=1; 原完整测试输出未恢复，候选六文件归档，禁止发布。","release":"FORBIDDEN","remote_ref":"refs/heads/evidence/v2-wp09c2-failed-20261202"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"a1edf296c31445ff8e6fe9efe9de4b35","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"17e9c46ebf0e67155dddf0816dfd89fa9d6ff0fd","event":"START","utc":"2026-12-02T06:32:14.293831+00:00","wp":"WP09C2R","goal":"以验收C1独立重建：同文档干净快照通过源会话专用刷新端口更新，PDF实例页码缩放不清空；同源数据不变保留CM历史；隔离真实PDF双浏览器及租约回归，不改用户数据","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"a1edf296c31445ff8e6fe9efe9de4b35","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"17e9c46ebf0e67155dddf0816dfd89fa9d6ff0fd","event":"RUN_START","utc":"2026-12-02T06:33:43.263446+00:00","phase":"wp09c2r-build","step":"c183c25b39d04418befae85cf7fd55bd"}
