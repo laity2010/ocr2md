@@ -245,3 +245,7 @@ V2 原有 F02 授权的唯一 PDF 接口 GET/HEAD /api/mineru-base/pdf?workspace
 ## WP09A · CM6 原生查找与替换
 
 V2 源码窗在 Undo/Redo 前增加查找按钮（仅绑定正文时可用），使用既有 @codemirror/search 的 openSearchPanel/closeSearchPanel，原生面板置顶并中文化，保留原键盘快捷键与匹配高亮。搜索不写盘；替换及全部替换仍走原有 CM6 transactionFilter/changeFilter、真实 LF 所有权、撤销历史及 850ms CAS 保存。每次原生替换作为独立历史操作；跨块不合法替换继续整体拒绝，不另设搜索组件、SQL 写路径、数据表或公共 Frame 修改。
+
+## WP09B2 · V2 编辑权接入
+
+复用 Frame 公共 `frame_edit_lease.DOCUMENT_EDIT_LEASES`（基线 1349dca9），通过现有 V2 API 的 POST edit-acquire/edit-renew/edit-release（F02 Cookie + Origin + 已授权 workspace），会话和令牌经 X-OCR2MD-Edit-Session / X-OCR2MD-Edit-Token 请求头传递，不写 URL/LocalStorage。现有库所有 V2 POST（含媒体字节及导入、重建）由同一 write_guard 包住；旧客户端无令牌拒绝，保留 CAS。不存在数据库时仅允许既有独占原子首建，不走可覆盖导入路径。读取不需要租约。每页独立随机会话；首次加载申请，其他会话只读，心跳20秒，失败冻结，不自动重取；手动申请必须先确认无未保存编辑，获权后重新读取SQL；无未保存编辑时可释放。CM6 readOnly facet及事务过滤覆盖文本/结构，后端最终校验所有写入。Frame 通用文件API、外部进程与其他州写入不是本州门禁范围。旧页面未保存内容不覆盖；进一步的应急恢复与跨域真实验收见后续航点。

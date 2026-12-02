@@ -1,3 +1,4 @@
+import {acquireLease,releaseLease,leaseState,leaseHeaders,observeLease,rejectLease} from './v2-edit-lease.js';
 /** OCR V2 MinerU Base view: compose existing Frame public Settings/navigation/AG.
  * Core ui/frame files remain byte-identical; Vite's isolated adapter exposes
  * Frame's verified workspace and AG setRows/setColumns as narrow event ports.
@@ -47,7 +48,8 @@ let startupVerificationSeen=false;
 let lastFocus=null,unsubscribeGridClick=null,wiredGrid=null;
 let logicalState=null,showAllLogical=false,visibleLogicalP=null,renderedSchema='';
 let acknowledged=null,acknowledgedText=null,saveTimer=null,saving=false,saveBlocked=false;
-let rebuilding=false;
+let rebuilding=false,leaseTransition=false;
+const canWrite=()=>!leaseTransition&&leaseState().held&&leaseState().workspace===bound;
 let agView='frame',savedLogicalFilter=null,renderedView='frame';
 let savedLineFilter=null;
 let tableAll=true,savedTableFilter=null;
@@ -273,13 +275,48 @@ function persistedDirectory(){
   catch{return '';}
 }
 function report(message,kind='info'){status.publish(message,kind);}
+const editControl=document.createElement('button');
+editControl.type='button';editControl.id='v2-edit-right';editControl.textContent='只读';
+editControl.title='当前文档编辑权';
+document.querySelector('#status')?.after(editControl);
+function syncLeaseUI(){
+  const source=$('#workspace #editor')?.v2SourcePort;
+  source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
+  editControl.disabled=!bound||leaseTransition||leaseState().busy;
+  editControl.textContent=canWrite()?'编辑中 · 释放':'只读 · 申请编辑权';
+  editControl.dataset.editable=String(canWrite());
+}
+observeLease(syncLeaseUI);
+editControl.addEventListener('click',async()=>{
+  const path=bound,source=sourceForNotes();
+  if(!path||leaseTransition||saving||rebuilding||pending)return;
+  if(source?.getState().dirty){report('存在未保存正文，禁止移交或重取编辑权','warning');return;}
+  leaseTransition=true;syncLeaseUI();
+  try{
+    if(leaseState().held&&leaseState().workspace===path){
+      await releaseLease();report('已释放编辑权 · 只读浏览','ok');
+    }else{
+      const held=await acquireLease(path);
+      if(!held){report('另一会话持有编辑权 · 保持只读','warning');return;}
+      if(bound!==path||source.getState().dirty){await releaseLease();return;}
+      const snapshot=await request('markdown',path);
+      if(bound!==path||source.getState().dirty){await releaseLease();return;}
+      source.clear();source.load(snapshot,path);
+      saveBlocked=false;
+      if(active)await fetchPage();
+      report('已取得编辑权并重新读取 SQLite','ok');
+    }
+  }catch(error){report('编辑权操作失败：'+error.message,'error');if(leaseState().held)await releaseLease().catch(()=>{});}
+  finally{leaseTransition=false;syncLeaseUI();}
+});
+
 async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={}}={}){
   const url=API+operation+(method==='GET'?('?'+new URLSearchParams({workspace,offset:String(offset),table,...query})):'');
   const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',
-    ...(method==='POST'?{headers:{'Content-Type':'application/json'},
+    ...(method==='POST'?{headers:{'Content-Type':'application/json',...(operation==='import'&&!leaseState().held?{}:leaseHeaders(workspace))},
       body:JSON.stringify(payload??{workspace,confirm:'import-mineru-base'})}:{})});
   let result=null;try{result=await response.json();}catch{}
-  if(!response.ok){const error=Error(result?.error||'HTTP '+response.status);error.status=response.status;throw error;}
+  if(!response.ok){if(['lease_lost','target_changed'].includes(result?.reason))rejectLease(workspace);const error=Error(result?.error||'HTTP '+response.status);error.status=response.status;throw error;}
   return result;
 }
 function navs(){return [...document.querySelectorAll('.ocr-source-file-select')]
@@ -475,7 +512,7 @@ function openSQLActions(){
   rebuild.dataset.confirm='';rebuild.textContent='初始化逻辑表（覆盖编辑）';
   dialog.querySelector('.v2-sql-actions-info').textContent=workspace?
     '当前工作目录：'+workspace:'请先在全局设置中绑定并验证工作目录';
-  const busy=rebuilding||saving||Boolean(pending)||
+  const busy=!canWrite()||rebuilding||saving||Boolean(pending)||
     Boolean($('#workspace #editor')?.v2SourcePort?.getState().dirty);
   for(const selector of ['.v2-sql-action-import','.v2-sql-action-rebuild']){
     dialog.querySelector(selector).disabled=!workspace||busy;
@@ -493,7 +530,7 @@ async function importBaseFromMineru(){
   const path=bound;
   if(!path||path!==persistedDirectory()){report('请先绑定并验证工作目录','error');return;}
   const source=$('#workspace #editor')?.v2SourcePort;
-  if(rebuilding||saving||pending||source?.getState().dirty){
+  if(!canWrite()||rebuilding||saving||pending||source?.getState().dirty){
     report('当前逻辑结构尚未保存或数据库正在处理，不能导入基础表','warning');return;
   }
   // Existing import API validates F02, source hashes and schema. It preserves
@@ -504,6 +541,7 @@ async function importBaseFromMineru(){
     const result=await request('import',path,{method:'POST',
       payload:{workspace:path,confirm:'import-mineru-base'}});
     if(result.created||result.replaced||result.backfilled||result.migrated){
+      if(result.replaced)await releaseLease().catch(()=>{});
       clearTimeout(saveTimer);saveTimer=null;saveBlocked=true;
       source?.clear();bound='';lastFocus=null;logicalState=null;renderedSchema='';
       await ensureBase(path);
@@ -538,7 +576,7 @@ function logicalControls(){
 async function rebuildLogicalOnly(){
   const path=bound;
   if(!path||path!==persistedDirectory()){report('请先在全局设置中绑定并验证工作目录','error');return;}
-  if(rebuilding||saving||pending||$('#workspace #editor')?.v2SourcePort?.getState().dirty){
+  if(!canWrite()||rebuilding||saving||pending||$('#workspace #editor')?.v2SourcePort?.getState().dirty){
     report('CM6 尚有未保存正文或结构，拒绝覆盖逻辑表','warning');return;}
   // User-authorized destructive replacement of LOGICAL DATA ONLY. Remove the
   // stale debounce before the POST so it cannot race an old CM6 structure
@@ -939,7 +977,7 @@ function scheduleStructureSave(){
   saveTimer=setTimeout(()=>{saveTimer=null;void flushStructure();},850);
 }
 async function flushStructure(){
-  if(rebuilding||saving||saveBlocked||!acknowledged||!acknowledgedText||!bound)return;
+  if(!canWrite()||rebuilding||saving||saveBlocked||!acknowledged||!acknowledgedText||!bound)return;
   const source=$('#workspace #editor')?.v2SourcePort;
   if(!source?.getState().loaded||source.getWorkspace()!==bound)return;
   const current=structureCopy(source.getStructureRows());
@@ -1016,18 +1054,14 @@ async function flushStructure(){
 }
 async function ensureBase(path,{startup=false}={}){
   if(!path||persistedDirectory()!==path)return;
-  if(pending===path)return;
+  if(pending)return;
   pending=path;
   try{
     report('已验证工作目录读写 · 正在核验 MinerUJSON 和 V2 基础表…');
-    let state;
-    try{state=await request('state',path);}
-    catch(error){
-      // Existing V2 filename from a retired schema: user explicitly permits
-      // replacement of that one database after verified workspace access.
-      if(error.status!==409)throw error;
-      state={exists:false};
-    }
+    const sourceBefore=sourceForNotes();
+    if(sourceBefore?.getWorkspace()&&sourceBefore.getWorkspace()!==path&&(sourceBefore.getState().dirty||saving))throw Error('当前正文尚未保存，禁止切换工作目录');
+    if(leaseState().workspace&&leaseState().workspace!==path){leaseTransition=true;syncLeaseUI();await releaseLease().catch(()=>{});}
+    let state=await request('state',path);
     const openAtStartup=startup&&state.exists&&state.tables?.some(t=>t.name==='logical_block');
     if(!state.exists){
       report('正在从 MinerUJSON 重建两表 V2 SQLite（仅覆盖同名数据库）…');
@@ -1035,7 +1069,9 @@ async function ensureBase(path,{startup=false}={}){
       state=await request('state',path);
     }
     if(!state.exists)throw Error('SQLite 未建立');
-    if(state.logicalCount===0 && state.paraBlockCount>0){
+    const alreadyOpen=sourceBefore?.getWorkspace()===path;
+    if(!alreadyOpen){leaseTransition=true;syncLeaseUI();try{await acquireLease(path);}catch(error){report('编辑权不可用，继续只读：'+error.message,'warning');}}
+    if(state.logicalCount===0 && state.paraBlockCount>0&&leaseState().held&&leaseState().workspace===path){
       // An older WP00/WP02 database may have a valid immutable base but an
       // empty logical table. Complete it through the same confirmed import
       // endpoint and Frame F02 check, never by overwriting the original base.
@@ -1044,7 +1080,7 @@ async function ensureBase(path,{startup=false}={}){
       state=await request('state',path);
       if(state.logicalCount===0)throw Error('逻辑表自动初始化未完成');
     }
-    if(persistedDirectory()!==path)return; // a later verified directory won the race
+    if(persistedDirectory()!==path){if(leaseState().workspace===path)await releaseLease().catch(()=>{});return;} // a later verified directory won the race
     const port=$('#workspace #editor')?.v2SourcePort;
     if(!port)throw Error('现有 CM6 源码接口未就绪');
     if(port.getWorkspace()!==path){
@@ -1061,8 +1097,8 @@ async function ensureBase(path,{startup=false}={}){
     if(bound!==path){logicalState=null;showAllLogical=false;lastFocus=null;
       renderedSchema='';renderedDataTable='';renderedRows=[];agView='frame';savedLogicalFilter=null;savedLineFilter=null;tableAll=true;savedTableFilter=null;resetMedia();breakAll=true;breakFocus=null;savedBreakFilter=null;breakSession.reset();paintBreak(null,[]);latexAll=true;latexEvidence=[];latexIndex=null;latexRaw=null;latexRows=[];latexFocus=null;savedLatexFilter=null;noteAll=true;noteSession.reset();noteToolbar?.reset();noteFocusKey=null;savedNoteFilter=null;clearTimeout(saveTimer);saveTimer=null;saveBlocked=false;}
     bound=path;
-    acknowledged=structureCopy(port.getStructureRows());
-    acknowledgedText=textCopy(port.getBlocks());
+    leaseTransition=false;syncLeaseUI();
+    if(!alreadyOpen){acknowledged=structureCopy(port.getStructureRows());acknowledgedText=textCopy(port.getBlocks());}
     // PDF evidence is separate and strictly read-only; never discard live
     // CM6 edits or verified SQL because a PDF is absent or ambiguous.
     const pdfPort=$('#workspace .ocr-preview-pdf-host')?.v2PDFPort;
@@ -1102,7 +1138,7 @@ async function ensureBase(path,{startup=false}={}){
     }
     if(active)await fetchPage();
   }catch(error){report('V2 两表初始化失败：'+error.message,'error');}
-  finally{pending=null;}
+  finally{pending=null;leaseTransition=false;syncLeaseUI();}
 }
 // CM6/Markdown/PDF focus selects the logical PBS p, not the SQL row page.
 // A checked '全部' keeps every row visible while focus/highlight still follows.

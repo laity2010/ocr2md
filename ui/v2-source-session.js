@@ -1,6 +1,6 @@
 /** WP10: one editable CM6 text+structure history. SQL persists MD Block;
  * Raw Block is external reference only and never modified from this pane. */
-import {EditorState,StateField,StateEffect,Transaction,ChangeSet} from '@codemirror/state';
+import {EditorState,StateField,StateEffect,Transaction,ChangeSet,Compartment} from '@codemirror/state';
 import {EditorView,Decoration} from '@codemirror/view';
 import {basicSetup} from 'codemirror';
 import {search,openSearchPanel,closeSearchPanel,searchPanelOpen} from '@codemirror/search';
@@ -29,6 +29,8 @@ import './v2-source-session.css';
 
 export function mountV2Source(host){
   let book='',loaded=false,blocks=[],dirty=false,programmatic=false,ownedLF=false;
+  let canEdit=()=>true;
+  const editCompartment=new Compartment();
   let persistedStructureSignature='',persistedTextSignature='';
   const structureEffect=StateEffect.define();
   const dragEffect=StateEffect.define();
@@ -122,9 +124,9 @@ export function mountV2Source(host){
   const refresh=()=>{
     searchButton.disabled=!loaded;
     searchButton.setAttribute('aria-pressed',String(loaded&&searchPanelOpen(editor.state)));
-    if(undoButton){undoButton.disabled=!loaded||!undoDepth(editor.state);
+    if(undoButton){undoButton.disabled=!loaded||!canEdit()||!undoDepth(editor.state);
       undoButton.title=loaded?'撤销内存修改':'没有绑定文档';}
-    if(redoButton){redoButton.disabled=!loaded||!redoDepth(editor.state);
+    if(redoButton){redoButton.disabled=!loaded||!canEdit()||!redoDepth(editor.state);
       redoButton.title=loaded?'重做内存修改':'没有绑定文档';}
   };
   let editor;
@@ -154,6 +156,7 @@ export function mountV2Source(host){
       }catch(error){document.dispatchEvent(new CustomEvent('v2-cm-status',{detail:{text:'引用操作失败：'+error.message,kind:'error'}}));}
     },
     onDelete:(logicalId,lineRef)=>{
+      if(!canEdit())return;
       if(deleteLogicalLine(logicalId,lineRef))document.dispatchEvent(new CustomEvent('v2-cm-status',{
         detail:{text:'已删除当前 MD 行，逻辑块及 PBS 保留 · CM6 可撤销',kind:'ok'},
       }));
@@ -187,6 +190,8 @@ export function mountV2Source(host){
   const base=native?nativeIOSBasicSetup:basicSetup;
   const extensions=[
     lineGutter.extension,...base.slice(1),
+    editCompartment.of(EditorState.readOnly.of(!canEdit())),
+    EditorState.transactionFilter.of(tr=>loaded&&!canEdit()&&(tr.docChanged||tr.effects.some(e=>e.is(structureEffect)))?[]:tr),
     search({top:true}),
     EditorState.phrases.of({
       'Find':'查找','Replace':'替换','next':'下一个','previous':'上一个',
@@ -201,7 +206,7 @@ export function mountV2Source(host){
       const status=(text,kind)=>document.dispatchEvent(new CustomEvent('v2-cm-status',{detail:{text,kind}}));
       const {doc,selection}=view.state,owner=view.state.field(structureField),workspace=book;
       const {from,to}=selection.main;
-      if(!loaded||!ownedLF||!editOwner(owner,from,to)){
+      if(!loaded||!canEdit()||!ownedLF||!editOwner(owner,from,to)){
         status('请选择同一逻辑块内的图片粘贴位置','warning');return true;
       }
       void (async()=>{
@@ -338,7 +343,7 @@ export function mountV2Source(host){
       annotations:Transaction.addToHistory.of(false)});
     book=workspace;blocks=created.blocks;persistedStructureSignature=signature(blocks);
     persistedTextSignature=textSignature(logicalTextRows(created.source,blocks));
-    loaded=true;dirty=false;selectedId=null;selectedLine=null;documentChanged();refresh();emit('load');
+    loaded=true;dirty=false;selectedId=null;selectedLine=null;editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});documentChanged();refresh();emit('load');
     return true;
   };
   const clear=()=>{
@@ -347,9 +352,10 @@ export function mountV2Source(host){
     editor.setState(EditorState.create({doc:'',extensions}));
     documentChanged();refresh();emit('clear');
   };
-  const onUndo=()=>{if(loaded&&undoDepth(editor.state))undo(editor);refresh();};
-  const onRedo=()=>{if(loaded&&redoDepth(editor.state))redo(editor);refresh();};
+  const onUndo=()=>{if(loaded&&canEdit()&&undoDepth(editor.state))undo(editor);refresh();};
+  const onRedo=()=>{if(loaded&&canEdit()&&redoDepth(editor.state))redo(editor);refresh();};
   const applyDrag=intent=>{
+    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(!loaded)throw Error('工作目录未绑定');
     const result=moveLogicalBlocks(logicalTextRows(editor.state.doc.toString(),blocks),intent,{ownedLF});
     // A repeated drop at the correct position is a successful no-op, not a
@@ -362,6 +368,7 @@ export function mountV2Source(host){
   };
   const countMultiline=()=>actualText().filter(r=>singleLineMD(r.markdownText)!==r.markdownText).length;
   const normalizeLines=()=>{
+    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(ownedLF)throw Error('真实换行模式禁止单行整理');
     if(!loaded||dirty)throw Error('请先保存当前正文或结构');
     const rows=actualText();
@@ -380,6 +387,7 @@ export function mountV2Source(host){
   // logical_id for EACH line; clearing only its MD text is the safe analogue.
   // The virtual LF, logical order, PBS identity and PDF geometry never move.
   const deleteLogicalLine=(logicalId,lineRef=null)=>{
+    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(!loaded||!Number.isSafeInteger(logicalId))return false;
     const row=blocks.find(r=>r.logicalId===logicalId);
     if(!row)return false;
@@ -401,6 +409,7 @@ export function mountV2Source(host){
   // V1's PDF.js callback contains ONLY text collected from its currently
   // highlighted bbox; V2 restores one physical text row per logical block.
   const insertPdfText=({blockId,text,mode='insert',lineRef=null})=>{
+    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(!['insert','replace'].includes(mode))throw Error('PDF 文本操作类型无效');
     if(!loaded||typeof text!=='string'||!text.trim())
       throw Error('尚未加载正文或 PDF 文字层无可提取文本');
@@ -477,6 +486,7 @@ export function mountV2Source(host){
     return inserted.length;
   };
   const applyTableRecovery=candidates=>{
+    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(ownedLF)throw Error('真实换行模式的表格恢复待兼容验收');
     if(!loaded||dirty)throw Error('请先保存正文或结构后再恢复表格');
     if(!Array.isArray(candidates)||!candidates.length||candidates.length>10000)
@@ -543,6 +553,7 @@ export function mountV2Source(host){
   // Public line-edit command for business views. The immutable reference
   // and exact preimage are validated against the SAME current CM6 state.
   const replaceMdLines=(updates,{allowMultiline=false}={})=>{
+    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(!loaded||!ownedLF||!Array.isArray(updates)||!updates.length)
       throw Error('MD Line 替换需要已加载的真实 LF 正文');
     const idx=getMdLineIndex(),seen=new Set(),changes=[];
@@ -567,6 +578,7 @@ export function mountV2Source(host){
   const port=Object.freeze({
     replaceMdLines,
     insertLocalMediaAt(path,{doc,index,pos,workspace}){
+      if(!canEdit())throw Error('当前文档只读，未持有编辑权');
       const state=editor.state;
       if(!loaded||!ownedLF||book!==workspace||doc!==state.doc||index!==getMdLineIndex()||
         !mediaFileUrl(book,path)||!Number.isInteger(pos)||!editOwner(state.field(structureField),pos,pos))
@@ -595,6 +607,7 @@ export function mountV2Source(host){
       finally{programmatic=false;}
       editor.focus();return true;
     },
+    setEditGuard(fn){canEdit=fn;if(editor.state.readOnly===canEdit())editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});refresh();},
     load,clear,locateSourceLine,locateLogicalId,setFocusedId:id=>setFocused(blocks.find(row=>row.logicalId===id)),
     applyDrag,countMultiline,normalizeLines,applyTableRecovery,
     deleteLogicalLine,insertPdfText,getStructureRows:()=>blocks.map(({logicalId,parentId,logicalOrder,p,b,s})=>({
@@ -616,7 +629,7 @@ export function mountV2Source(host){
     getIntervals:()=>blocks.map(({logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,groupEndPad})=>({
       logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,...(ownedLF?{}:{groupEndPad})})),
     getWorkspace:()=>book,
-    getState:()=>({book,loaded,dirty,readOnly:false,legacyArtificialCount:blocks.filter(r=>isSyntheticId(r.logicalId)).length,blockCount:blocks.length,
+    getState:()=>({book,loaded,dirty,readOnly:!canEdit(),legacyArtificialCount:blocks.filter(r=>isSyntheticId(r.logicalId)).length,blockCount:blocks.length,
       undo:undoDepth(editor.state),redo:redoDepth(editor.state),
       ownedLF,separator:ownedLF?'':BLOCK_END,groupEndMinimum:BLOCK_END}),
     undo:onUndo,redo:onRedo,

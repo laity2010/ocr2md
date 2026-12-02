@@ -1098,6 +1098,35 @@ def dispatch(operation,method,folder,payload,query,common):
         return new_book(folder,overwrite=exists,owned=True)
     raise BaseError(404,'未知 V2 导入操作')
 
+def lease_dispatch(handler,operation,folder,payload,query,common):
+    # The gateway imports Frame's canonical module, never an independent V2
+    # manager. F02 origin/session/workspace checks already passed in handle.
+    from frame_edit_lease import DOCUMENT_EDIT_LEASES as leases, LeaseError
+    session=handler.headers.get('X-OCR2MD-Edit-Session','')
+    token=handler.headers.get('X-OCR2MD-Edit-Token','')
+    try:
+        if operation=='edit-acquire':
+            result=leases.acquire(folder,DB_NAME,session)
+            return {'token':result.token,'remainingMs':result.remaining_ms}
+        if operation=='edit-renew':
+            result=leases.renew(folder,DB_NAME,session,token)
+            return {'held':result.held,'remainingMs':result.remaining_ms}
+        if operation=='edit-release':
+            result=leases.release(folder,DB_NAME,session,token)
+            return {'held':result.held,'remainingMs':result.remaining_ms}
+        # First initialization only. Never call the old overwrite-capable
+        # import dispatcher without a lease; concurrent creation fails O_EXCL.
+        if operation=='import' and not os.path.lexists(folder/DB_NAME):
+            if payload.get('confirm')!='import-mineru-base':
+                raise BaseError(422,'缺少明确导入确认')
+            common.probe(folder)
+            return new_book(folder,overwrite=False,owned=True)
+        with leases.write_guard(folder,DB_NAME,session,token):
+            return dispatch(operation,'POST',folder,payload,query,common)
+    except LeaseError as error:
+        e=BaseError(error.code,str(error));e.reason=error.reason;raise e from error
+
+
 def handle(handler,operation,parsed,common):
     def respond(code,result):handler.respond(code,json.dumps(result,ensure_ascii=False),'application/json; charset=utf-8')
     try:
@@ -1119,7 +1148,7 @@ def handle(handler,operation,parsed,common):
                 folder=common.checked_workspace(q.get('workspace',[None])[0],roots)
                 raw=handler.rfile.read(n)
                 if len(raw)!=n:raise BaseError(400,'图片数据不完整')
-                respond(200,media_dispatch(operation,'POST',folder,{'bytes':raw,'mime':mime},q,common))
+                respond(200,lease_dispatch(handler,operation,folder,{'bytes':raw,'mime':mime},q,common))
                 return
             limit=1024*1024 if operation=='md-commit' else 512*1024 if operation=='structure-commit' else 8192
             if not 2<=n<=limit:raise BaseError(413,'请求大小不合法')
@@ -1136,10 +1165,10 @@ def handle(handler,operation,parsed,common):
         if operation=='pdf':
             serve_verified_pdf(handler,folder)
             return
-        result=dispatch(operation,handler.command,folder,payload,q,common)
+        result=lease_dispatch(handler,operation,folder,payload,q,common) if handler.command=='POST' else dispatch(operation,handler.command,folder,payload,q,common)
         if operation=='media-file':handler.respond(200,result[0],result[1])
         else:respond(200,result)
-    except BaseError as error:respond(error.status,{'error':str(error)})
+    except BaseError as error:respond(error.status,{'error':str(error),**({'reason':error.reason} if hasattr(error,'reason') else {})})
     except common.WorkspaceIOError as error:respond(error.code,{'error':str(error)})
     except common.AccessError as error:respond(error.code,{'error':str(error)})
     except FileExistsError:respond(409,{'error':'数据库已经存在，拒绝覆盖'})
