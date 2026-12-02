@@ -19,7 +19,7 @@ try{
      hasTouch:true,...(kind==='webkit'?{userAgent:'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'}:{})});
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    const books='/demo/books/my-book';let resetOwned=false;let exists='retired-v2',postCount=0,structurePosts=0,logicalReady=false,mdRequests=0,probeCount=0,rebuildPosts=0,mdCommitPosts=0;const requestedPages=[];
-   if(!process.env.V2_TEST_CROSS_FILTER)await page.addInitScript(()=>sessionStorage.setItem('ocr2md.v2.open-exclusive','true'));
+   await page.addInitScript(()=>sessionStorage.setItem('ocr2md.v2.open-exclusive','true')); // stale preference must be ignored
    await page.addInitScript(path=>localStorage.setItem('ocr2md.lab-ocr-v2-frame.settings.json.v1',
      JSON.stringify({settings:{
       'globalUi.font.family':{key:'family',category1:'全局 UI',category2:'字体',comment:'Sarasa',value:'Sarasa',range:{kind:'readonly'}},
@@ -153,7 +153,8 @@ try{
 
    await page.waitForFunction(()=>document.querySelector('#settings-workspace .ocr-source-file-select option[value="sql:mineru-base"]')!==null,null,{timeout:12000});
    assert.equal(postCount,1,'auto-import once after verified workspace');
-   assert.equal(leaseGrants,process.env.V2_TEST_CROSS_FILTER?1:2,'retired DB import always requires a lease; automatic mode grants the new identity on edit intent');
+   assert.equal(leaseGrants,1,'retired DB import requires a lease; stale exclusive preference must not acquire the new identity on startup');
+   assert.equal(await page.locator('#v2-edit-right').count(),0);
    assert.equal(probeCount>=1,true);
    assert.equal(await page.locator('#settings-workspace').isVisible(),true);
    const names=await page.locator('#settings-workspace .ocr-source-file-select optgroup').evaluateAll(groups=>groups.map(x=>x.label));
@@ -173,11 +174,9 @@ try{
    else await groupHeader.click();
    const sqlActions=page.locator('#v2-sql-actions-dialog');
    assert.equal(await sqlActions.isVisible(),true,'clicking SQL group opens modal');
-   if(process.env.V2_TEST_CROSS_FILTER){
-     await page.waitForFunction(()=>!document.querySelector('.v2-sql-action-import')?.disabled,null,{timeout:12000});
-     assert.equal(leaseGrants,2,'SQL menu acquires a fresh lease for new DB identity without checkbox');
-     console.log('WP09D2R_AUTO_SQL_MENU_PASS',kind);
-   }
+   await page.waitForFunction(()=>!document.querySelector('.v2-sql-action-import')?.disabled,null,{timeout:12000});
+   assert.equal(leaseGrants,2,'SQL menu acquires a fresh lease for new DB identity without checkbox');
+   console.log('WP09D3A_AUTO_SQL_MENU_PASS',kind);
    assert.equal(await sqlActions.getByRole('button',{name:'导入基础表'}).isEnabled(),true);
    assert.equal(await sqlActions.getByRole('button',{name:'初始化逻辑表（覆盖编辑）'}).isEnabled(),true);
    assert.equal(await sqlActions.getByRole('button',{name:'仅整理正文断行（不重建）'}).isDisabled(),true,
