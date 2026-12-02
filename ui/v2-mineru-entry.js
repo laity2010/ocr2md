@@ -276,23 +276,45 @@ function persistedDirectory(){
   catch{return '';}
 }
 function report(message,kind='info'){status.publish(message,kind);}
-const editControl=document.createElement('button');
-editControl.type='button';editControl.id='v2-edit-right';editControl.textContent='只读';
-editControl.title='当前文档编辑权';
-document.querySelector('#status')?.after(editControl);
+// WP09C: the directory Settings preview owns the entire edit-right UI.
+const preferenceKey='ocr2md.v2.open-exclusive';
+let openExclusive=true;
+try{openExclusive=sessionStorage.getItem(preferenceKey)!=='false';}catch{}
+function setOpenExclusive(value){
+  openExclusive=value;
+  try{sessionStorage.setItem(preferenceKey,String(value));}catch{}
+}
+let directoryField=null,verifiedPath='';
+const editPanel=document.createElement('div');editPanel.className='v2-directory-edit-mode';
+const editLabel=document.createElement('label');editLabel.htmlFor='v2-edit-right';
+const editControl=document.createElement('input');
+editControl.type='checkbox';editControl.id='v2-edit-right';
+editLabel.append(editControl,document.createTextNode('以独占形式打开 SQL'));
+const editHint=document.createElement('p');editHint.className='ocr-settings-description';
+editHint.setAttribute('aria-live','polite');
 const recoveryControl=document.createElement('button');
 recoveryControl.type='button';recoveryControl.id='v2-edit-recovery';recoveryControl.textContent='导出未保存副本';
 recoveryControl.title='下载当前正文、逻辑块及保存基线（不含编辑令牌）';recoveryControl.hidden=true;
-editControl.after(recoveryControl);
+editPanel.append(editLabel,editHint,recoveryControl);
+export function mountV2DirectoryLease(pane,field){
+  directoryField=field;field.after(editPanel);syncLeaseUI();
+}
+export function syncV2DirectoryLease(){syncLeaseUI();}
 const ownsLease=()=>leaseState().held&&leaseState().workspace===bound;
 let previousOwnership=false;
 function syncLeaseUI(){
   const source=$('#workspace #editor')?.v2SourcePort;
   const owns=ownsLease();
   source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
-  editControl.disabled=!bound||leaseTransition||leaseState().busy;
-  editControl.textContent=owns?'编辑中 · 保存并释放':source?.getState().dirty?'只读 · 恢复编辑权':'只读 · 申请编辑权';
+  const selected=directoryField?.value||'';
+  const current=!!bound&&selected===bound&&source?.getState().loaded&&source.getWorkspace()===bound;
+  editControl.checked=current?owns:openExclusive;
+  editControl.disabled=Boolean(leaseTransition||leaseState().busy||pending||rebuilding||saving||directoryField?.disabled);
   editControl.dataset.editable=String(canWrite());
+  editHint.textContent=current
+    ?owns?'当前拥有编辑权；取消勾选将保存并释放。'
+      :source?.getState().dirty?'编辑权已失效；勾选可尝试恢复，或导出未保存副本。':'当前只读；勾选申请独占编辑权。'
+    :openExclusive?'选择并保存目录后申请独占编辑权。':'选择并保存目录后只读打开已有 SQL，不创建或重建数据库。';
   recoveryControl.hidden=!source?.getState().dirty;
   if(previousOwnership&&!owns&&source?.getState().dirty){
     clearTimeout(saveTimer);saveTimer=null;
@@ -336,14 +358,24 @@ async function reconcileDraft(source,snapshot){
   }
   return false;
 }
-editControl.addEventListener('click',async()=>{
+editControl.addEventListener('change',async()=>{
+  const requested=editControl.checked,selected=directoryField?.value||'';
   const path=bound,source=sourceForNotes();
-  if(!path||!source?.getState().loaded||leaseTransition||rebuilding||pending)return;
-  if(saving){report('正在保存，请保存完成后再移交','warning');return;}
+  if(leaseTransition||rebuilding||pending||saving){syncLeaseUI();return;}
+  if(!path||selected!==path||!source?.getState().loaded){
+    setOpenExclusive(requested);
+    syncLeaseUI();
+    // Retry a verified saved directory after selecting exclusive mode, e.g.
+    // a read-only open could not initialize a previously absent database.
+    if(requested&&selected&&selected===verifiedPath&&selected===persistedDirectory())
+      await ensureBase(selected);
+    return;
+  }
+  setOpenExclusive(requested);
   leaseTransition=true;syncLeaseUI();
   let acquired=false;
   try{
-    if(ownsLease()){
+    if(!requested&&ownsLease()){
       clearTimeout(saveTimer);saveTimer=null;
       if(source.getState().dirty){
         const snapshot=await request('markdown',path);
@@ -352,7 +384,7 @@ editControl.addEventListener('click',async()=>{
         }
       }
       await releaseLease();report('已保存并释放编辑权 · 只读浏览','ok');
-    }else{
+    }else if(requested&&!ownsLease()){
       acquired=await acquireLease(path);
       if(!acquired){report('另一会话持有编辑权 · 保持只读','warning');return;}
       if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
@@ -372,7 +404,7 @@ editControl.addEventListener('click',async()=>{
   }catch(error){
     if(acquired&&ownsLease())await releaseLease().catch(()=>{});
     report('编辑权操作未确认：'+error.message+'；未保存正文仍保留','error');
-  }finally{leaseTransition=false;syncLeaseUI();}
+  }finally{if(!requested&&ownsLease())setOpenExclusive(true);leaseTransition=false;syncLeaseUI();}
 });
 
 async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={}}={}){
@@ -1113,7 +1145,7 @@ async function flushStructure({handoff=false}={}){
     saveBlocked=true;
     report('WP10 SQL 写回失败，CM6 内存已保留：'+error.message+' · 后续编辑/撤销可重试','error');
   }finally{
-    saving=false;
+    saving=false;syncLeaseUI();
     if(!saveBlocked&&bound===workspace&&source.getState().dirty)scheduleStructureSave();
   }
 }
@@ -1132,6 +1164,7 @@ async function ensureBase(path,{startup=false}={}){
       // Retain the original authorized retired-schema import path, but
       // never let a 409 bypass the existing-document lease or SQL guards.
       if(error.status!==409||sourceBefore?.getWorkspace()===path||sourceBefore?.getState().dirty)throw error;
+      if(!openExclusive)throw Error('只读打开不导入旧库，请勾选独占后重试');
       leaseTransition=true;syncLeaseUI();
       if(!await acquireLease(path))throw Error('旧库由另一会话持有编辑权，禁止导入');
       try{
@@ -1142,13 +1175,14 @@ async function ensureBase(path,{startup=false}={}){
     }
     const openAtStartup=startup&&!legacyRecovery&&state.exists&&state.tables?.some(t=>t.name==='logical_block');
     if(!state.exists){
+      if(!openExclusive)throw Error('只读打开不创建 SQL，请勾选独占后重试');
       report('正在从 MinerUJSON 重建两表 V2 SQLite（仅覆盖同名数据库）…');
       await request('import',path,{method:'POST'});
       state=await request('state',path);
     }
     if(!state.exists)throw Error('SQLite 未建立');
     const alreadyOpen=sourceBefore?.getWorkspace()===path;
-    if(!alreadyOpen){leaseTransition=true;syncLeaseUI();try{await acquireLease(path);}catch(error){report('编辑权不可用，继续只读：'+error.message,'warning');}}
+    if(!alreadyOpen&&openExclusive){leaseTransition=true;syncLeaseUI();try{await acquireLease(path);}catch(error){report('编辑权不可用，继续只读：'+error.message,'warning');}}
     if(state.logicalCount===0 && state.paraBlockCount>0&&leaseState().held&&leaseState().workspace===path){
       // An older WP00/WP02 database may have a valid immutable base but an
       // empty logical table. Complete it through the same confirmed import
@@ -1296,6 +1330,7 @@ window.addEventListener('beforeunload',event=>{
 document.addEventListener('v2-workspace-verified',event=>{
   const {path,uncommitted,afterSave}=event.detail||{};
   if(uncommitted||path!==persistedDirectory())return;
+  verifiedPath=path;
   const startup=!startupVerificationSeen&&!afterSave;
   startupVerificationSeen=true;
   void ensureBase(path,{startup});

@@ -815,8 +815,12 @@ try{
    // Simulate a previously-created WP00 SQLite with an empty logical table:
    // the next verified reopen automatically backfills through the SAME import
    // endpoint. The user must not click a separate initializer.
-   await page.locator('#v2-edit-right').click();
+   await page.locator('#workspace .ocr-source-file-select').evaluate(el=>{el.value='settings';el.dispatchEvent(new Event('change',{bubbles:true}));});
+   await page.locator('#settings-workspace .ag-row[row-id="workspace.dataDirectory"]').click();
+   await page.getByRole('checkbox',{name:'以独占形式打开 SQL'}).click();
    await page.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false'&&!document.querySelector('#v2-edit-right').disabled);
+   // Model a new tab's default open preference; released tab itself stays read-only.
+   await page.evaluate(()=>sessionStorage.removeItem('ocr2md.v2.open-exclusive'));
    logicalReady=false;
    await page.reload({waitUntil:'domcontentloaded'});
    try{

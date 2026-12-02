@@ -10,7 +10,35 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
  try{
   const cfg=await new Promise((resolve,reject)=>{lines.once('line',line=>{try{resolve(JSON.parse(line));}catch(e){reject(e);}});proc.once('exit',code=>reject(Error('fixture exit '+code)));});
   browser=await engine.launch({headless:true});
-  const boot=async(host)=>{
+  const openMode=async page=>{
+   if(await page.locator('#workspace').isVisible()){
+    await page.locator('#workspace .ocr-source-file-select').evaluate(el=>{el.value='settings';el.dispatchEvent(new Event('change',{bubbles:true}));});
+   }
+   await page.locator('#settings-workspace').waitFor({state:'visible'});
+   await page.locator('#settings-workspace .ag-row[row-id="workspace.dataDirectory"]').click();
+   const check=page.getByRole('checkbox',{name:'以独占形式打开 SQL'});
+   await check.waitFor({state:'visible'});
+   await page.waitForFunction(()=>!document.querySelector('#v2-edit-right').disabled);
+   assert.equal(await page.locator('#v2-edit-right').evaluate(el=>el.closest('#settings-workspace')!==null),true);
+   assert.equal(await page.locator('#v2-edit-right').getAttribute('type'),'checkbox');
+   assert.equal(await page.locator('#status + #v2-edit-right').count(),0);
+   return check;
+  };
+  const backToBook=async page=>{
+   if(await page.locator('#settings-workspace').isVisible()){
+    await page.locator('#settings-workspace .ocr-source-file-select').evaluate(el=>{el.value='sql:logical_block';el.dispatchEvent(new Event('change',{bubbles:true}));});
+   }
+   await page.locator('#workspace').waitFor({state:'visible'});
+  };
+  const clickRight=async page=>{
+   const check=await openMode(page);
+   await check.click();
+   await page.waitForFunction(()=>!document.querySelector('#v2-edit-right').disabled);
+   const state=await check.isChecked();
+   assert.equal(state,await page.locator('#workspace #editor').evaluate(el=>!el.v2SourcePort.getState().readOnly));
+   await backToBook(page);
+  };
+  const boot=async(host,exclusive=true)=>{
    const url='http://'+host+':'+cfg.port+'/labs/lab-ocr-v2/';
    const page=await browser.newPage({viewport:{width:1180,height:850},hasTouch:true,...(name==='ipad-webkit'?{userAgent:'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'}:{})});
    await page.context().addCookies([{name:'fixture',value:'allowed',url}]);
@@ -19,42 +47,48 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
     'globalUi.font.size':{key:'size',category1:'全局 UI',category2:'字体',comment:'字号',value:16,range:{min:8,max:32,step:1}},
     'workspace.dataDirectory':{key:'dataDirectory',category1:'工作区',category2:'目录',comment:'资料目录绑定',value:folder,range:{kind:'server-directory'}}
    }})),cfg.folder);
+   if(!exclusive)await page.addInitScript(()=>sessionStorage.setItem('ocr2md.v2.open-exclusive','false'));
    await page.route('https://cdn-mineru.openxlab.org.cn/**',r=>r.abort());
    await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
    await page.waitForFunction(()=>document.querySelector('#workspace #editor')?.v2SourcePort?.getState().loaded,null,{timeout:40000});
    if(!await page.locator('#workspace').isVisible()){
     await page.locator('#settings-workspace .ocr-source-file-select').evaluate(el=>{el.value='sql:logical_block';el.dispatchEvent(new Event('change',{bubbles:true}));});
    }
-   await page.waitForFunction(()=>document.querySelector('#v2-edit-right')?.dataset.editable!==undefined&&!document.querySelector('#v2-edit-right').disabled);
+   const check=await openMode(page);
+   assert.equal(await check.isChecked(),await page.locator('#workspace #editor').evaluate(el=>!el.v2SourcePort.getState().readOnly));
+   await backToBook(page);
    return page;
   };
+  const reader=await boot('localhost',false);
+  assert.equal(await reader.locator('#workspace #editor').evaluate(el=>el.v2SourcePort.getState().readOnly),true);
   const a=await boot('127.0.0.1'),b=await boot('localhost');
+  await reader.close();
   const state=p=>p.locator('#workspace #editor').evaluate(el=>({state:el.v2SourcePort.getState(),text:el.v2SourcePort.getMarkdown(),readOnly:el.v2SourcePort.getEditorView().state.readOnly}));
   const edit=(p,text)=>p.locator('#workspace #editor').evaluate((el,text)=>el.v2SourcePort.getEditorView().dispatch({changes:{from:0,insert:text},userEvent:'input.type'}),text);
   assert.equal((await state(a)).readOnly,false);assert.equal((await state(b)).readOnly,true);
   const original=(await state(a)).text;assert.equal((await state(b)).text,original);
   await edit(b,'BLOCKED ');assert.equal((await state(b)).text,original);
-  await b.locator('#v2-edit-right').click();assert.equal((await state(b)).readOnly,true);
+  await clickRight(b);assert.equal((await state(b)).readOnly,true);
   await edit(a,'WP09B saved ');
   const updated='WP09B saved '+original;
   await a.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},updated,{timeout:30000});
-  await a.locator('#v2-edit-right').click();
+  await clickRight(a);
   await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false');
-  await b.locator('#v2-edit-right').click();
+  await clickRight(b);
   await b.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='true',null,{timeout:30000});
   assert.equal((await state(b)).text,updated);assert.equal((await state(a)).readOnly,true);
   await edit(a,'BLOCKED AGAIN ');assert.equal((await state(a)).text,updated);
   await edit(b,'SECOND ');
   await b.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},'SECOND '+updated,{timeout:30000});
-  console.log('WP09B2_BROWSER_PASS',name,'two hostnames; read-only transaction rejection; persisted text; release and reload');
+  console.log('WP09C_B2_BROWSER_PASS',name,'two hostnames; read-only transaction rejection; persisted text; release and reload');
   if(process.env.WP09B3==='1'){
    const waitHeld=(page,value)=>page.waitForFunction(value=>document.querySelector('#v2-edit-right').dataset.editable===String(value)&&!document.querySelector('#v2-edit-right').disabled,value,{timeout:20000});
    const waitSaved=(page,text)=>page.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},text,{timeout:30000});
-   const clickRight=page=>page.locator('#v2-edit-right').click();
    // One click before debounce: freeze, flush, then release.
+   await openMode(b);
    await b.evaluate(()=>{const p=document.querySelector('#workspace #editor').v2SourcePort; p.getEditorView().dispatch({changes:{from:0,insert:'HANDOFF '},userEvent:'input.type'});document.querySelector('#v2-edit-right').click();});
    const handed='HANDOFF SECOND '+updated;
-   await waitHeld(b,false);await waitSaved(b,handed);
+   await waitHeld(b,false);await waitSaved(b,handed);await backToBook(b);
    await clickRight(a);await waitHeld(a,true);assert.equal((await state(a)).text,handed);
    // Simulate actual invalidated token on the test server, not a fake UI response.
    async function loseWithDraft(page,prefix){
@@ -75,7 +109,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
      await waitHeld(page,false);
      const draft=prefix+before;
      assert.equal((await state(page)).text,draft);assert.equal((await state(page)).state.dirty,true);
-     assert.equal((await state(page)).readOnly,true);assert(await page.locator('#v2-edit-recovery').isVisible());
+     assert.equal((await state(page)).readOnly,true);await openMode(page);assert(await page.locator('#v2-edit-recovery').isVisible());await backToBook(page);
      return draft;
    }
    const draft=await loseWithDraft(a,'RECOVER ');
@@ -91,6 +125,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false'&&!document.querySelector('#v2-edit-right').disabled,null,{timeout:20000});
    assert.equal((await state(a)).text,conflict);assert.equal((await state(a)).state.dirty,true);
    // Recovery export is explicit and contains exactly the frozen draft and baseline.
+   await openMode(a);
    const dl=a.waitForEvent('download');
    await a.locator('#v2-edit-recovery').click();
    const download=await dl;
@@ -98,8 +133,9 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    const saved=JSON.parse(await readFile(await download.path(),'utf8'));
    assert.equal(saved.markdown,conflict);assert.equal(saved.workspace,cfg.folder);
    assert.equal(saved.schema,'ocr2md-v2-edit-recovery/v1');assert(Array.isArray(saved.acknowledgedText));assert(!('token' in saved));
+   await backToBook(a);
    await clickRight(b);await waitHeld(b,true);assert.equal((await state(b)).text,remote);
-   console.log('WP09B3_BROWSER_PASS',name,'dirty release; revoked token recovery; competing write preserved; export');
+   console.log('WP09C_B3_BROWSER_PASS',name,'dirty release; revoked token recovery; competing write preserved; export');
    if(process.env.WP09B4==='1'){
     // Native search panel, not a separate editor or SQL replacement path.
     await a.locator('#v2-source-search').click();
@@ -127,7 +163,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
     const c=await boot('127.0.0.1');await waitHeld(c,true);assert.equal((await state(c)).text,ack);
     await clickRight(c);await waitHeld(c,false);
     assert.equal((await state(a)).text,conflict);assert.equal((await state(a)).state.dirty,true);
-    console.log('WP09B4_BROWSER_PASS',name,'native readonly search; real replace; lost commit response reconciled without duplicate write');
+    console.log('WP09C_B4_BROWSER_PASS',name,'native readonly search; real replace; lost commit response reconciled without duplicate write');
    }
 
   }

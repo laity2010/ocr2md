@@ -42,6 +42,15 @@ export default defineConfig({
       return html;
     }},
     transform(code,id){
+      if(id.endsWith('/ui/settings-module.js')){
+        code=exact(code,"else if(item.control==='directory-tree')pathInput=workspaceDirectory.renderTreeControl(pane,item,record,{get,set});",
+          "else if(item.control==='directory-tree'){pathInput=workspaceDirectory.renderTreeControl(pane,item,record,{get,set});if(item.key==='workspace.dataDirectory')mountV2DirectoryLease(pane,pathInput);}",
+          'V2 directory edit-mode settings mount');
+        code=exact(code,"if(pathInput)pathInput.disabled=invalid||!source;",
+          "if(pathInput)pathInput.disabled=invalid||!source;if(activeKey==='workspace.dataDirectory')syncV2DirectoryLease();",
+          'V2 directory edit-mode settings sync');
+        return "import {mountV2DirectoryLease,syncV2DirectoryLease} from './v2-mineru-entry.js';\\n".replace('\\n','\n')+code;
+      }
       if(id.endsWith('/ui/frame/frame.js')){
         code=exact(code,"createFrameSettingsIO(localStorage,'lab-frame'",
           "createFrameSettingsIO(localStorage,'lab-ocr-v2-frame'",'isolated Settings storage');
