@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"7bac89b4aa234c03861e7089e1c2e5e1","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2b8ab123ba465100715d4579e7b63ac97a287cec","event":"START","utc":"2026-12-02T02:28:18.814777+00:00","wp":"WP09B2","goal":"复用Frame 1349dca公共租约：V2授权HTTP、原生CM6只读及全部V2既有数据库写入口；初建原子不可覆盖，保留CAS及用户库","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"7bac89b4aa234c03861e7089e1c2e5e1","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2b8ab123ba465100715d4579e7b63ac97a287cec","event":"RUN_START","utc":"2026-12-02T02:30:15.428369+00:00","phase":"wp09b2-build","step":"eebf578416b94196a320843ef395a0e9"}
