@@ -285,6 +285,8 @@ function setOpenExclusive(value){
   try{sessionStorage.setItem(preferenceKey,String(value));}catch{}
 }
 let directoryField=null,verifiedPath='';
+let leaseFeedback=null;
+function setLeaseFeedback(path,message,kind='info'){leaseFeedback={path,message,kind};}
 const editPanel=document.createElement('div');editPanel.className='v2-directory-edit-mode';
 const editLabel=document.createElement('label');editLabel.htmlFor='v2-edit-right';
 const editControl=document.createElement('input');
@@ -305,6 +307,7 @@ let previousOwnership=false;
 function syncLeaseUI(){
   const source=$('#workspace #editor')?.v2SourcePort;
   const owns=ownsLease();
+  if(previousOwnership&&!owns&&!leaseTransition)setLeaseFeedback(bound,'编辑权已失效。请勾选重新申请；有未保存正文时保留内存并可导出副本。','warning');
   source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
   const selected=directoryField?.value||'';
   const current=!!bound&&selected===bound&&source?.getState().loaded&&source.getWorkspace()===bound;
@@ -315,6 +318,13 @@ function syncLeaseUI(){
     ?owns?'当前拥有编辑权；取消勾选将保存并释放。'
       :source?.getState().dirty?'编辑权已失效；勾选可尝试恢复，或导出未保存副本。':'当前只读；勾选申请独占编辑权。'
     :openExclusive?'选择并保存目录后申请独占编辑权。':'选择并保存目录后只读打开已有 SQL，不创建或重建数据库。';
+  if(leaseFeedback?.path===selected&&leaseFeedback.message){
+    editHint.textContent=leaseFeedback.message;
+    editHint.dataset.kind=leaseFeedback.kind;
+  }else{
+    editHint.dataset.kind='info';
+    if(editControl.disabled&&selected)editHint.textContent=saving?'正在保存正文，保存完成后可切换编辑权。':pending?'正在打开工作目录…':'正在处理编辑权，请稍候…';
+  }
   recoveryControl.hidden=!source?.getState().dirty;
   if(previousOwnership&&!owns&&source?.getState().dirty){
     clearTimeout(saveTimer);saveTimer=null;
@@ -363,7 +373,7 @@ editControl.addEventListener('change',async()=>{
   const path=bound,source=sourceForNotes();
   if(leaseTransition||rebuilding||pending||saving){syncLeaseUI();return;}
   if(!path||selected!==path||!source?.getState().loaded){
-    setOpenExclusive(requested);
+    setOpenExclusive(requested);leaseFeedback=null;
     syncLeaseUI();
     // Retry a verified saved directory after selecting exclusive mode, e.g.
     // a read-only open could not initialize a previously absent database.
@@ -372,49 +382,59 @@ editControl.addEventListener('change',async()=>{
     return;
   }
   setOpenExclusive(requested);
+  setLeaseFeedback(path,requested?'正在申请独占编辑权…':'正在保存并释放编辑权…');
   leaseTransition=true;syncLeaseUI();
   let acquired=false;
   try{
     if(!requested&&ownsLease()){
       clearTimeout(saveTimer);saveTimer=null;
       if(source.getState().dirty){
-        const snapshot=await request('markdown',path);
+        const snapshot=await request('markdown',path,{timeout:45000});
         if(bound!==path||source.getWorkspace()!==path||!await reconcileDraft(source,snapshot)||source.getState().dirty||!ownsLease()){
+          setLeaseFeedback(path,'未确认全部保存，未释放编辑权；正文仍保留，可重试或导出副本。','warning');
           report('未确认全部保存，未主动释放编辑权；正文仍保留','warning');return;
         }
       }
-      await releaseLease();report('已保存并释放编辑权 · 只读浏览','ok');
+      await releaseLease();setLeaseFeedback(path,'已保存并释放编辑权。当前只读，可重新勾选申请。','ok');report('已保存并释放编辑权 · 只读浏览','ok');
     }else if(requested&&!ownsLease()){
       acquired=await acquireLease(path);
-      if(!acquired){report('另一会话持有编辑权 · 保持只读','warning');return;}
+      if(!acquired){setLeaseFeedback(path,'另一会话正在独占此 SQL。请在持权页面取消独占，或关闭该页面后待租约到期（最长 90 秒），再勾选重试。','warning');report('另一会话持有编辑权 · 保持只读','warning');return;}
+      setLeaseFeedback(path,'已取得租约，正在核对 SQL 正文…');syncLeaseUI();
       if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
-      const snapshot=await request('markdown',path);
+      const snapshot=await request('markdown',path,{timeout:45000});
       if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
       if(source.getState().dirty){
         if(!await reconcileDraft(source,snapshot)){
           await releaseLease();acquired=false;
+          setLeaseFeedback(path,'SQL 与本地草稿存在冲突或保存未确认。未覆盖数据库；请导出副本后核对。','error');
           report('SQLite 已有不同修改或保存未确认，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
         }
       }else{
         source.clear();source.load(snapshot,path);saveBlocked=false;
       }
-      if(active)await fetchPage();
+      setLeaseFeedback(path,'已取得独占编辑权。取消勾选将保存并释放。','ok');
+      if(active)void fetchPage();
       report('已取得编辑权并核对 SQLite','ok');
     }
   }catch(error){
     if(acquired&&ownsLease())await releaseLease().catch(()=>{});
+    setLeaseFeedback(path,'编辑权操作未确认：'+(error.name==='AbortError'?'请求超时，请重试':error.message)+'；未保存正文仍保留。','error');
     report('编辑权操作未确认：'+error.message+'；未保存正文仍保留','error');
   }finally{if(!requested&&ownsLease())setOpenExclusive(true);leaseTransition=false;syncLeaseUI();}
 });
 
-async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={}}={}){
+async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={},timeout=0}={}){
   const url=API+operation+(method==='GET'?('?'+new URLSearchParams({workspace,offset:String(offset),table,...query})):'');
-  const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',
+  const controller=timeout&&method==='GET'?new AbortController():null;
+  const timer=controller?setTimeout(()=>controller.abort(),timeout):null;
+  try{
+  const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',...(controller?{signal:controller.signal}:{}),
     ...(method==='POST'?{headers:{'Content-Type':'application/json',...(operation==='import'&&!leaseState().held?{}:leaseHeaders(workspace))},
       body:JSON.stringify(payload??{workspace,confirm:'import-mineru-base'})}:{})});
-  let result=null;try{result=await response.json();}catch{}
+  let result=null;try{result=await response.json();}catch(error){if(error.name==='AbortError')throw error;}
   if(!response.ok){if(['lease_lost','target_changed'].includes(result?.reason))rejectLease(workspace);const error=Error(result?.error||'HTTP '+response.status);error.status=response.status;throw error;}
   return result;
+  }finally{if(timer)clearTimeout(timer);}
 }
 function navs(){return [...document.querySelectorAll('.ocr-source-file-select')]
     .filter(el=>el.closest('#workspace,#settings-workspace'));}
@@ -1102,7 +1122,7 @@ async function flushStructure({handoff=false}={}){
     return;
   }
   const workspace=bound;
-  saving=true;
+  saving=true;syncLeaseUI();
   try{
     const owned=source.getState().ownedLF;
     if(owned&&changes.length){
@@ -1152,7 +1172,7 @@ async function flushStructure({handoff=false}={}){
 async function ensureBase(path,{startup=false}={}){
   if(!path||persistedDirectory()!==path)return;
   if(pending)return;
-  pending=path;
+  pending=path;syncLeaseUI();
   try{
     report('已验证工作目录读写 · 正在核验 MinerUJSON 和 V2 基础表…');
     const sourceBefore=sourceForNotes();
@@ -1182,7 +1202,7 @@ async function ensureBase(path,{startup=false}={}){
     }
     if(!state.exists)throw Error('SQLite 未建立');
     const alreadyOpen=sourceBefore?.getWorkspace()===path;
-    if(!alreadyOpen&&openExclusive){leaseTransition=true;syncLeaseUI();try{await acquireLease(path);}catch(error){report('编辑权不可用，继续只读：'+error.message,'warning');}}
+    if(!alreadyOpen&&openExclusive){leaseTransition=true;setLeaseFeedback(path,'正在申请独占编辑权…');syncLeaseUI();try{const acquired=await acquireLease(path);setLeaseFeedback(path,acquired?'已取得独占编辑权。取消勾选将保存并释放。':'另一会话正在独占此 SQL。请在持权页面释放，或关闭后待租约到期（最长 90 秒），再勾选重试。',acquired?'ok':'warning');}catch(error){setLeaseFeedback(path,'编辑权不可用：'+error.message+'；可勾选重试。','warning');report('编辑权不可用，继续只读：'+error.message,'warning');}}
     if(state.logicalCount===0 && state.paraBlockCount>0&&leaseState().held&&leaseState().workspace===path){
       // An older WP00/WP02 database may have a valid immutable base but an
       // empty logical table. Complete it through the same confirmed import
@@ -1248,7 +1268,7 @@ async function ensureBase(path,{startup=false}={}){
         return;
       }
     }
-    if(active)await fetchPage();
+    if(active)void fetchPage();
   }catch(error){report('V2 两表初始化失败：'+error.message,'error');}
   finally{pending=null;leaseTransition=false;syncLeaseUI();}
 }
@@ -1331,6 +1351,10 @@ document.addEventListener('v2-workspace-verified',event=>{
   const {path,uncommitted,afterSave}=event.detail||{};
   if(uncommitted||path!==persistedDirectory())return;
   verifiedPath=path;
+  // A verified reentry of the already-loaded directory is not a reload.
+  // Keep F02 verification but never fetch the entire SQL table in Settings.
+  const port=sourceForNotes();
+  if(path===bound&&port?.getWorkspace()===path&&port.getState().loaded){syncLeaseUI();return;}
   const startup=!startupVerificationSeen&&!afterSave;
   startupVerificationSeen=true;
   void ensureBase(path,{startup});

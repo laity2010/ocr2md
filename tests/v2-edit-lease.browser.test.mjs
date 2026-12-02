@@ -68,14 +68,45 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert.equal((await state(a)).readOnly,false);assert.equal((await state(b)).readOnly,true);
   const original=(await state(a)).text;assert.equal((await state(b)).text,original);
   await edit(b,'BLOCKED ');assert.equal((await state(b)).text,original);
-  await clickRight(b);assert.equal((await state(b)).readOnly,true);
+  // Settings reentry still verifies directory access but never reloads
+  // the complete SQL projection, even while the media/PDF panes are active.
+  let reentryReads=0;
+  const countReads=r=>{if(/\/api\/mineru-base\/(state|markdown)\?/.test(r.url()))reentryReads++;};
+  b.on('request',countReads);
+  const probe=b.waitForResponse(r=>r.url().includes('/workspace-io/probe')&&r.ok());
+  const refused=await openMode(b);await probe;await b.waitForTimeout(500);
+  assert.equal(reentryReads,0,'settings reentry must not request SQL state or Markdown');
+  assert.equal(await refused.isEnabled(),true);
+  await refused.click();
+  await b.waitForFunction(()=>!document.querySelector('#v2-edit-right').disabled);
+  assert.equal(await refused.isChecked(),false);
+  assert.match(await b.locator('.v2-directory-edit-mode .ocr-settings-description').innerText(),/另一会话正在独占此 SQL/);
+  b.off('request',countReads);
+  await backToBook(b);
+  assert.equal((await state(b)).readOnly,true);
   await edit(a,'WP09B saved ');
   const updated='WP09B saved '+original;
   await a.waitForFunction(text=>{const p=document.querySelector('#workspace #editor').v2SourcePort;return p.getMarkdown()===text&&!p.getState().dirty;},updated,{timeout:30000});
   await clickRight(a);
   await a.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='false');
-  await clickRight(b);
+  // Hold the AG read open after successful acquisition. The checkbox
+  // must settle independently of this potentially slow full-table response.
+  const acquireBox=await openMode(b);
+  let unblock,started;
+  const blocked=new Promise(resolve=>{unblock=resolve;});
+  const startedRead=new Promise(resolve=>{started=resolve;});
+  const stateRoute='**/api/mineru-base/state?**';
+  await b.route(stateRoute,async route=>{started();await blocked;await route.continue();});
+  try{
+    await acquireBox.click();
+    await startedRead;
+    await b.waitForFunction(()=>document.querySelector('#v2-edit-right').checked&&!document.querySelector('#v2-edit-right').disabled,null,{timeout:10000});
+    assert.match(await b.locator('.v2-directory-edit-mode .ocr-settings-description').innerText(),/已取得独占编辑权/);
+    assert.equal((await state(b)).text,updated);
+  }finally{unblock();await b.unroute(stateRoute);}
+  await backToBook(b);
   await b.waitForFunction(()=>document.querySelector('#v2-edit-right').dataset.editable==='true',null,{timeout:30000});
+  console.log('WP09C1_CONTROL_PASS',name,'no SQL reload on settings reentry; busy reason persists; slow AG read does not lock checkbox');
   assert.equal((await state(b)).text,updated);assert.equal((await state(a)).readOnly,true);
   await edit(a,'BLOCKED AGAIN ');assert.equal((await state(a)).text,updated);
   await edit(b,'SECOND ');
