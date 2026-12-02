@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"89059e25810a4d938db2129eddc778f9","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"b81104ed7b194d8249da89138ac31bfcb4666521","event":"START","utc":"2026-12-02T02:42:03.365599+00:00","wp":"WP09B3","goal":"编辑权安全释放与失联恢复；冻结保存、快照基线核验、未保存正文恢复副本，不覆盖数据库或其他会话","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"89059e25810a4d938db2129eddc778f9","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"b81104ed7b194d8249da89138ac31bfcb4666521","event":"RUN_START","utc":"2026-12-02T02:43:19.912995+00:00","phase":"wp09b3-build","step":"e7e39bac317747238bb7a0f3c5859a03"}
