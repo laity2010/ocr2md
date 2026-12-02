@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"42c3803c3ad142ca8eb3dacee1435481","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"79a276bb81d3568c3023079d494803fceb1dfe0c","event":"START","utc":"2026-12-02T08:07:09.474341+00:00","wp":"WP09D3A","goal":"取消独占checkbox与手动偏好，自动模式统一；保留异常恢复导出和全部原功能，按自动模式重写真实交接验收，旧偏好不生效；不改两表/租约/CAS及其他布局","retrospective":false}
