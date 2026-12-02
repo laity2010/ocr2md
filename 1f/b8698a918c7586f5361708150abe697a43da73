@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"a1ae189b34914b5bb8434292d76e3a81","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"1fb8698a918c7586f5361708150abe697a43da73","event":"START","utc":"2026-12-02T09:41:34.139395+00:00","wp":"WP10A","goal":"V2注释View连续编号注文拆分预览与人工确认，限定显式注释章节，唯一连续编号路径，歧义拒绝，原CM6行事务与PBS不变；精确LaTeX数字上标注引规则，章重号保持冲突，隔离验收后发布","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"a1ae189b34914b5bb8434292d76e3a81","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"1fb8698a918c7586f5361708150abe697a43da73","event":"RUN_START","utc":"2026-12-02T09:47:37.833147+00:00","phase":"wp10a-build-test","step":"52fe530259c2487dbae9505989021e49"}
