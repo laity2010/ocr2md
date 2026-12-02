@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"f0f75002c19c4b9a9806cc9dda47b89e","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"9a42c668fd24b36c7b9b907562384a14d0a772d5","event":"START","utc":"2026-12-02T03:47:35.949576+00:00","wp":"WP09C1","goal":"设置重入跳过已加载同文档的整表读取，独占checkbox即时反馈及安全重试；不改后端租约或SQL数据","retrospective":false}
