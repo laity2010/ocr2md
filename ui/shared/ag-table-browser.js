@@ -24,14 +24,7 @@ export function mountAGTableBrowser(host,{columns=[],rows=[],getRowId,rowClassRu
     fitColumns:widths=>{const current=new Map(grid.getColumnState().map(c=>[c.colId,c.width]));const changes=Object.entries(widths).filter(([key,width])=>!manualWidths.has(liveTable+':'+key)&&current.has(key)&&Math.abs(current.get(key)-width)>1).map(([key,width])=>({key,newWidth:width}));if(changes.length)grid.setColumnWidths(changes,'api');},
     getColumnState:()=>grid.getColumnState(),
     setRowHeight:height=>{if(grid.getGridOption('rowHeight')!==height){grid.setGridOption('rowHeight',height);grid.resetRowHeights();}},
-    setRows:(rows,{preserveViewport=false}={})=>{
-      // Optional caller policy for a data refresh, not a navigation.
-      // AG owns its viewport and virtualization; retain the default for
-      // every other caller/table and avoid DOM scroll restoration.
-      if(grid.getGridOption('suppressScrollOnNewData')!==preserveViewport)
-        grid.setGridOption('suppressScrollOnNewData',preserveViewport);
-      grid.setGridOption('rowData',rows);
-    },
+    setRows:rows=>grid.setGridOption('rowData',rows),
     getColumns:()=>grid.getColumnDefs(),
     getFilterModel:()=>grid.getFilterModel(),
     setFilterModel:model=>grid.setFilterModel(model),
