@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"acaf18804a0146dca66379101e91fa44","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"a1cb5df6a49b666d50323c709785599f08a882e3","event":"START","utc":"2026-12-03T02:26:35.114512+00:00","wp":"WP11B","goal":"章节checkbox/CM6原生历史内存先行，空闲850ms后自动取得持久化租约并核对完整基线及CAS；冲突保留草稿；原SQL两表及正文输入租约不改；延迟租约和跨会话测试；正式发布","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"acaf18804a0146dca66379101e91fa44","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"a1cb5df6a49b666d50323c709785599f08a882e3","event":"RUN_START","utc":"2026-12-03T02:29:33.749816+00:00","phase":"wp11b-build-test","step":"407572bbf5ec47d19de39df3018ef548"}
