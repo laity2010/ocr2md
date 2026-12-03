@@ -10,7 +10,7 @@ import {pageForLogical,logicalAtOffset} from './v2-focus-map.js';
 import {filterLogicalAG} from './v2-logical-ag-filter.js';
 import {AG_VIEWS,viewColumns,viewFilter,titleClickLine,usesMdLines,mdLineColumns} from './v2-ag-views.js';
 import {effectiveBlockType} from './v2-live-block-type.js';
-import {chapterStartFormat,projectChapterBoundaries,planChapterBoundary} from './v2-chapter-boundary.js';
+import {chapterStartFormat,projectChapterBoundaries} from './v2-chapter-boundary.js';
 import './v2-ag-views.css';
 import {resolveV2NoteEndpoint,noteMatchColumns} from './v2-note-match.js';
 import {createV2NoteSession} from './v2-note-session.js';
@@ -111,20 +111,15 @@ function chapterCheckbox(params){
   input.addEventListener('click',e=>e.stopPropagation());
   input.addEventListener('change',e=>{
     e.stopPropagation();
-    const checked=input.checked;input.checked=row.independent;input.disabled=true;
+    const checked=input.checked;
     const source=sourceForNotes(),index=source?.getMdLineIndex();
-    void autoEdit(()=>{
-      if(agView!=='title'||sourceForNotes()!==source||source.getMdLineIndex()!==index||
-         !index?.resolve(row.chapter_ref)||rebuilding||saveBlocked)
+    try{
+      if(agView!=='title'||!canLocalEdit()||!index?.resolve(row.chapter_ref))
         throw Error('章节标题或正文已经变化，请重新选择');
-      const updates=planChapterBoundary(index,row.chapter_ref,checked);
-      if(updates.length)source.replaceMdLines(updates,{allowMultiline:true});
-    },{guardDoc:true}).catch(error=>report(error.message,'warning')).finally(()=>{
-      if(input.isConnected){input.disabled=row.chapter_first;
-        const live=sourceForNotes()?.getMdLineIndex();
-        if(live===index)input.checked=row.independent;
-      }
-    });
+      // Synchronous CM6 transaction; the existing edit listener refreshes
+      // the title projection immediately. No await, lease or SQL here.
+      source.applyChapterBoundary(index,row.chapter_ref,checked);
+    }catch(error){input.checked=row.independent;report(error.message,'warning');}
   });
   return hit;
 }
@@ -420,10 +415,16 @@ function persistedDirectory(){
 function report(message,kind='info'){status.publish(message,kind);}
 // WP09C: the directory Settings preview owns the entire edit-right UI.
 let autoTimer=null,autoRequest=null,autoEpoch=0,autoTouched=0,autoForced=false,autoOperations=0;
+let localDraftPending=false,localDraftConflict=false;
 const autoSleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function currentAutoBook(path){
   const source=sourceForNotes();
   return !!path&&path===bound&&path===persistedDirectory()&&source?.getWorkspace()===path&&source.getState().loaded;
+}
+function canLocalEdit(){
+  const source=sourceForNotes();
+  return currentAutoBook(bound)&&source.getState().ownedLF&&!pending&&!rebuilding&&
+    Array.isArray(acknowledged)&&acknowledgedText instanceof Map;
 }
 function autoVisible(){
   return !document.hidden&&(Boolean($('#workspace')?.getClientRects().length)||Boolean($('#v2-sql-actions-dialog')?.open));
@@ -453,7 +454,7 @@ function scheduleAutoYield(force=false){
 }
 function demandAutoLease(){
   const path=bound,epoch=autoEpoch;
-  if(!currentAutoBook(path)||!autoVisible())return Promise.resolve(false);
+  if(!currentAutoBook(path)||!autoVisible()||localDraftConflict)return Promise.resolve(false);
   autoActivity();
   if(canWrite())return Promise.resolve(true);
   if(autoRequest)return autoRequest;
@@ -502,6 +503,7 @@ function syncLeaseUI(){
   const source=$('#workspace #editor')?.v2SourcePort;
   const owns=ownsLease();
   if(previousOwnership&&!owns&&!leaseTransition)setLeaseFeedback(bound,'编辑权连接中断；未保存正文保留，返回源码窗自动尝试恢复。','warning');
+  source?.setLocalEditGuard(canLocalEdit);
   source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
   const selected=directoryField?.value||'';
   const current=!!bound&&selected===bound&&source?.getState().loaded&&source.getWorkspace()===bound;
@@ -520,6 +522,7 @@ function syncLeaseUI(){
   recoveryControl.hidden=!source?.getState().dirty;
   if(previousOwnership&&!owns&&source?.getState().dirty){
     clearTimeout(saveTimer);saveTimer=null;
+    if(localDraftPending&&!localDraftConflict&&!saveBlocked)scheduleStructureSave();
     report('编辑权失效 · 未保存正文与历史保留，恢复前请勿刷新；可导出副本','warning');
   }
   previousOwnership=owns;
@@ -540,7 +543,7 @@ const sameStructure=(a,b)=>JSON.stringify(structureCopy(a))===JSON.stringify(str
 const sameText=(rows,baseline)=>baseline instanceof Map&&rows.length===baseline.size&&rows.every(r=>baseline.get(r.logicalId)===r.markdownText);
 // Lost write acknowledgement: read-only reconciliation of complete logical
 // identity/structure/text, never reinterpret a divergent SQL snapshot.
-async function reconcileDraft(source,snapshot){
+async function reconcileDraft(source,snapshot,{deferBaseline=false}={}){
   const remote=composeBlockSource(snapshot);
   const rows=logicalTextRows(remote.source,remote.blocks);
   const local=source.getBlocks(),current=source.getStructureRows();
@@ -555,7 +558,11 @@ async function reconcileDraft(source,snapshot){
     return true;
   }
   if(matchesBaseline){
-    saveBlocked=false;await flushStructure({handoff:true});
+    saveBlocked=false;
+    // A grant for a local draft validates the baseline only. Save the
+    // latest CM6 revision after its idle timer, not during acquisition.
+    if(deferBaseline){rememberRevision(snapshot);return true;}
+    await flushStructure({handoff:true});
     return !source.getState().dirty;
   }
   return false;
@@ -586,7 +593,9 @@ async function changeEditingRight(requested){
       const snapshot=await request('markdown',path,{timeout:45000});
       if(bound!==path||source.getWorkspace()!==path)throw Error('工作目录已变化');
       if(source.getState().dirty){
-        if(!await reconcileDraft(source,snapshot)){
+        const local=localDraftPending;
+        if(!await reconcileDraft(source,snapshot,{deferBaseline:local})){
+          if(local)localDraftConflict=true;
           await releaseLease();acquired=false;
           setLeaseFeedback(path,'SQL 与本地草稿存在冲突或保存未确认。未覆盖数据库；请导出副本后核对。','error');
           report('SQLite 已有不同修改或保存未确认，禁止覆盖；未保存正文及历史仍保留，请导出副本后人工核对','error');return;
@@ -596,7 +605,9 @@ async function changeEditingRight(requested){
       }
       setLeaseFeedback(path,'已取得编辑权 · 空闲保存后释放。','ok');
       if(active)void fetchPage();
-      report('已取得编辑权并核对 SQLite','ok');return 'held';
+      report('已取得编辑权并核对 SQLite','ok');
+      if(localDraftPending&&source.getState().dirty)scheduleStructureSave();
+      return 'held';
     }
   }catch(error){
     if(acquired&&ownsLease())await releaseLease().catch(()=>{});
@@ -624,9 +635,13 @@ document.addEventListener('beforeinput',event=>{
 },true);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){autoEpoch++;scheduleAutoYield(true);}
+  else if(localDraftPending&&sourceForNotes()?.getState().dirty)scheduleStructureSave();
   else if(sourceForNotes()?.getState().dirty||document.activeElement?.closest?.('#workspace #editor'))void demandAutoLease();
 });
-window.addEventListener('online',()=>{if(sourceForNotes()?.getState().dirty)void demandAutoLease();});
+window.addEventListener('online',()=>{
+  if(localDraftPending&&sourceForNotes()?.getState().dirty)scheduleStructureSave();
+  else if(sourceForNotes()?.getState().dirty)void demandAutoLease();
+});
 window.addEventListener('blur',()=>{autoEpoch++;scheduleAutoYield(true);});
 
 
@@ -1364,12 +1379,26 @@ function overlayCMStructure(){
   }).sort((a,b)=>a.logical_order-b.logical_order);
   if(source.getState().ownedLF)logicalState.rowCount=logicalState.logicalCount=logicalState.rows.length;
 }
-function scheduleStructureSave(){
+function scheduleStructureSave(delay=850){
   clearTimeout(saveTimer);
-  saveTimer=setTimeout(()=>{saveTimer=null;void flushStructure();},850);
+  saveTimer=setTimeout(()=>{saveTimer=null;void flushScheduledStructure();},delay);
+}
+async function flushScheduledStructure(){
+  const source=sourceForNotes(),path=bound;
+  if(!localDraftPending){await flushStructure();return;}
+  if(!currentAutoBook(path)||!source.getState().dirty||localDraftConflict||saveBlocked)return;
+  if(rebuilding||pending||saving||leaseTransition){scheduleStructureSave();return;}
+  if(canWrite()){await flushStructure();return;}
+  if(!autoVisible())return;
+  const granted=await demandAutoLease();
+  // Grant processing may already have scheduled a newer idle timer.
+  // Never flush a stale captured revision or race a newer local edit.
+  if(!currentAutoBook(path)||!source.getState().dirty||!localDraftPending||localDraftConflict||saveBlocked||saveTimer!==null)return;
+  if(granted)scheduleStructureSave();
+  else if(autoVisible())scheduleStructureSave(3000);
 }
 async function flushStructure({handoff=false}={}){
-  if(!(handoff?ownsLease():canWrite())||rebuilding||saving||saveBlocked||!acknowledged||!acknowledgedText||!bound)return;
+  if(!(handoff?ownsLease():canWrite())||rebuilding||saving||saveBlocked||localDraftConflict||!acknowledged||!acknowledgedText||!bound)return;
   const source=$('#workspace #editor')?.v2SourcePort;
   if(!source?.getState().loaded||source.getWorkspace()!==bound)return;
   const current=structureCopy(source.getStructureRows());
@@ -1609,7 +1638,8 @@ document.addEventListener('v2-pdf-status',event=>{
 document.addEventListener('v2-cm-protected-separator',()=>
   report('跨块编辑归属不明确，已拒绝；完整行删除仍保留逻辑块','warning'));
 document.addEventListener('v2-cm-session',event=>{
-  const {kind,dirty,blocks}=event.detail||{};
+  const {kind,dirty,blocks,localDraft}=event.detail||{};
+  if(kind==='clear'||kind==='load'){localDraftPending=false;localDraftConflict=false;}
   if(kind==='clear'){chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
   if(kind==='load'){
     const port=$('#workspace #editor')?.v2SourcePort;
@@ -1617,13 +1647,17 @@ document.addEventListener('v2-cm-session',event=>{
     acknowledgedText=textCopy(port?.getBlocks()||[]);
   }
   if(['load','clear','saved','edit','structure'].includes(kind))recoveryControl.hidden=!dirty;
+  if(kind==='saved'&&!dirty){localDraftPending=false;localDraftConflict=false;}
   if(kind==='saved'&&agView==='note-match'&&active&&logicalState&&selectedTable==='logical_block')renderGrid(logicalState);
   if(kind==='structure'||kind==='edit'){
     autoActivity();
     selectedMedia=null;
     overlayCMStructure();
     if(active&&selectedTable==='logical_block'&&logicalState)renderGrid(logicalState);
-    saveBlocked=false;scheduleStructureSave();
+    if(localDraft)localDraftPending=true;
+    if(!dirty){localDraftPending=false;localDraftConflict=false;}
+    if(!localDraftConflict)saveBlocked=false;
+    scheduleStructureSave();
     report(`● WP10 CM6 文本/结构已改变 · ${blocks} 逻辑块 · ${dirty?'待写 SQL':'已与 SQL 一致'}`,
       dirty?'warning':'ok');
   }

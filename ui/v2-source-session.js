@@ -19,6 +19,7 @@ import {moveLogicalBlocks} from './v2-structure-move.js';
 import {isSyntheticId} from './v2-legacy-block-id.js';
 import {createMdLineIndex} from './v2-md-line-index.js';
 import {planMdLineEdit} from './v2-md-line-edit.js';
+import {planChapterBoundary} from './v2-chapter-boundary.js';
 import {captureLineSelection,quoteLineChanges} from './v2-line-quote.js';
 import {singleLineMD} from './v2-single-line.js';
 import {uploadPastedImage} from './v2-media-paste.js';
@@ -29,7 +30,7 @@ import './v2-source-session.css';
 
 export function mountV2Source(host){
   let book='',loaded=false,blocks=[],dirty=false,programmatic=false,ownedLF=false;
-  let canEdit=()=>true,asyncEditPending=0;
+  let canEdit=()=>true,canLocalEdit=()=>false,localDraftPermit=false,asyncEditPending=0;
   const editCompartment=new Compartment();
   let persistedStructureSignature='',persistedTextSignature='';
   const structureEffect=StateEffect.define();
@@ -119,14 +120,14 @@ export function mountV2Source(host){
     refresh();
   };
   const emit=kind=>document.dispatchEvent(new CustomEvent('v2-cm-session',{detail:{
-    book,loaded,dirty,blocks:blocks.length,undo:undoDepth(editor.state),redo:redoDepth(editor.state),kind,
+    book,loaded,dirty,blocks:blocks.length,undo:undoDepth(editor.state),redo:redoDepth(editor.state),kind,localDraft:localDraftPermit,
   }}));
   const refresh=()=>{
     searchButton.disabled=!loaded;
     searchButton.setAttribute('aria-pressed',String(loaded&&searchPanelOpen(editor.state)));
-    if(undoButton){undoButton.disabled=!loaded||!canEdit()||!undoDepth(editor.state);
+    if(undoButton){undoButton.disabled=!loaded||!(canEdit()||ownedLF&&canLocalEdit())||!undoDepth(editor.state);
       undoButton.title=loaded?'撤销内存修改':'没有绑定文档';}
-    if(redoButton){redoButton.disabled=!loaded||!canEdit()||!redoDepth(editor.state);
+    if(redoButton){redoButton.disabled=!loaded||!(canEdit()||ownedLF&&canLocalEdit())||!redoDepth(editor.state);
       redoButton.title=loaded?'重做内存修改':'没有绑定文档';}
   };
   let editor;
@@ -191,7 +192,7 @@ export function mountV2Source(host){
   const extensions=[
     lineGutter.extension,...base.slice(1),
     editCompartment.of(EditorState.readOnly.of(!canEdit())),
-    EditorState.transactionFilter.of(tr=>loaded&&!canEdit()&&(tr.docChanged||tr.effects.some(e=>e.is(structureEffect)))?[]:tr),
+    EditorState.transactionFilter.of(tr=>loaded&&!canEdit()&&!localDraftPermit&&(tr.docChanged||tr.effects.some(e=>e.is(structureEffect)))?[]:tr),
     search({top:true}),
     EditorState.phrases.of({
       'Find':'查找','Replace':'替换','next':'下一个','previous':'上一个',
@@ -371,8 +372,30 @@ export function mountV2Source(host){
     editor.setState(EditorState.create({doc:'',extensions}));
     documentChanged();refresh();emit('clear');
   };
-  const onUndo=()=>{if(loaded&&canEdit()&&undoDepth(editor.state))undo(editor);refresh();};
-  const onRedo=()=>{if(loaded&&canEdit()&&redoDepth(editor.state))redo(editor);refresh();};
+  // Local semantic actions and native history need no SQL write right.
+  // This permit is synchronous and private: ordinary typing, paste, drag,
+  // upload and other public mutation ports retain their existing lease gate.
+  const localDraft=fn=>{
+    if(!loaded||!ownedLF||!canLocalEdit()||localDraftPermit)throw Error('当前文档不能进行内存标定');
+    localDraftPermit=true;
+    try{return fn();}
+    finally{localDraftPermit=false;refresh();}
+  };
+  const runHistory=(command,depth)=>{
+    if(!loaded||!depth(editor.state))return;
+    if(ownedLF&&canLocalEdit()){
+      localDraft(()=>{
+        // CM6's native history command honors readOnly. Temporarily allow
+        // this one synchronous command, then restore the actual lease state.
+        if(editor.state.readOnly)editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(false)),annotations:Transaction.addToHistory.of(false)});
+        try{command(editor);}
+        finally{if(editor.state.readOnly===canEdit())editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});}
+      });
+    }else if(canEdit())command(editor);
+    refresh();
+  };
+  const onUndo=()=>runHistory(undo,undoDepth);
+  const onRedo=()=>runHistory(redo,redoDepth);
   const applyDrag=intent=>{
     if(!canEdit())throw Error('当前文档只读，未持有编辑权');
     if(!loaded)throw Error('工作目录未绑定');
@@ -572,7 +595,7 @@ export function mountV2Source(host){
   // Public line-edit command for business views. The immutable reference
   // and exact preimage are validated against the SAME current CM6 state.
   const replaceMdLines=(updates,{allowMultiline=false}={})=>{
-    if(!canEdit())throw Error('当前文档只读，未持有编辑权');
+    if(!canEdit()&&!localDraftPermit)throw Error('当前文档只读，未持有编辑权');
     if(!loaded||!ownedLF||!Array.isArray(updates)||!updates.length)
       throw Error('MD Line 替换需要已加载的真实 LF 正文');
     const idx=getMdLineIndex(),seen=new Set(),changes=[];
@@ -596,6 +619,14 @@ export function mountV2Source(host){
   };
   const port=Object.freeze({
     replaceMdLines,
+    applyChapterBoundary(index,ref,checked){
+      return localDraft(()=>{
+        if(index!==getMdLineIndex())throw Error('章节标题已变化，请重新选择');
+        const updates=planChapterBoundary(index,ref,checked);
+        return updates.length?replaceMdLines(updates,{allowMultiline:true}):0;
+      });
+    },
+    setLocalEditGuard(fn){canLocalEdit=fn;refresh();},
     insertLocalMediaAt(path,{doc,index,pos,workspace}){
       if(!canEdit())throw Error('当前文档只读，未持有编辑权');
       const state=editor.state;
