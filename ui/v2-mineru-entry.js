@@ -37,6 +37,7 @@ const status=createFrameStatus(document.getElementById('status'));
 const API='/labs/lab-ocr-v2/api/mineru-base/';
 const SETTINGS_KEY='ocr2md.lab-ocr-v2-frame.settings.json.v1';
 const NAV_PREFIX='sql:';
+const CHAPTER_ACTION='chapter:actions';
 const valueForTable=name=>name==='mineru_base'?'sql:mineru-base':NAV_PREFIX+name;
 const tableForValue=value=>value==='sql:mineru-base'?'mineru_base':value.startsWith(NAV_PREFIX)?value.slice(NAV_PREFIX.length):null;
 const tableLabel=name=>name==='mineru_base'?'基础表':name==='logical_block'?'逻辑表':name;
@@ -70,6 +71,83 @@ function chapterRows(index){
     chapterIndex=index;chapterProjection=projectChapterBoundaries(index,chapterStart);
   }
   return chapterProjection.rows;
+}
+function chapterList(index){
+  chapterRows(index);
+  return chapterProjection.chapters;
+}
+const chapterDigest=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),
+  n=>n.toString(16).padStart(2,'0')).join('');
+function openChapterActions(){
+  const source=sourceForNotes(),path=bound;
+  const index=source?.getMdLineIndex();
+  if(!currentAutoBook(path)||!index){report('请先绑定并打开已初始化的 V2 正文','warning');return;}
+  document.querySelector('#v2-chapter-actions-dialog')?.remove();
+  const dialog=document.createElement('dialog');
+  dialog.id='v2-chapter-actions-dialog';
+  dialog.setAttribute('aria-labelledby','v2-chapter-actions-title');
+  const heading=document.createElement('h2');heading.id='v2-chapter-actions-title';heading.textContent='章节';
+  const info=document.createElement('p');info.className='v2-chapter-actions-info';
+  const location=document.createElement('p');location.textContent='输出目录：'+path+'/chapters/';
+  const list=document.createElement('ol');list.className='v2-chapter-actions-list';
+  const status=document.createElement('p');status.className='v2-chapter-actions-result';status.setAttribute('aria-live','polite');
+  const controls=document.createElement('div');controls.className='v2-chapter-actions-buttons';
+  const button=document.createElement('button');button.type='button';button.textContent='导出章节文件';
+  const close=document.createElement('button');close.type='button';close.textContent='关闭';close.onclick=()=>dialog.close();
+  const render=()=>{
+    const live=source.getMdLineIndex();
+    const chapters=live&&currentAutoBook(path)?chapterList(live):[];
+    list.replaceChildren(...chapters.map(c=>{const li=document.createElement('li');li.textContent=c.file;return li;}));
+    info.textContent='共 '+chapters.length+' 个章节。将本地完整媒体复制到 chapters/media/，仅修正导出文件中的引用。未下载的媒体须先在媒体 View 下载；原正文、SQL 和媒体保持不变。';
+    button.disabled=!chapters.length;
+  };
+  render();
+  button.onclick=async()=>{
+    if(!currentAutoBook(path)||source!==sourceForNotes()||source.getState().dirty||saving||pending||rebuilding){
+      status.textContent='请先完成正文空闲保存，再导出章节文件。';return;
+    }
+    const initial=source.getMdLineIndex(),start=chapterStart;
+    const boundaries=chapterList(initial).map(c=>[c.source_line,c.file]);
+    if(!boundaries.length){status.textContent='当前没有章节标题';return;}
+    const doc=source.getDoc();
+    const markdown=source.getMarkdown();
+    button.disabled=true;close.disabled=true;dialog.setAttribute('aria-busy','true');
+    status.textContent='正在核对保存状态并导出…';
+    try{
+      const result=await autoEdit(async()=>{
+        if(source.getDoc()!==doc||source.getMdLineIndex()!==initial||source.getState().dirty||chapterStart!==start||saving||rebuilding)
+          throw Error('正文或章节定界已变化，请重新打开导出');
+        const [sourceSha256,boundariesSha256]=await Promise.all([chapterDigest(markdown),chapterDigest(JSON.stringify(boundaries))]);
+        if(source.getDoc()!==doc||source.getState().dirty||chapterStart!==start)
+          throw Error('正文或章节定界已变化，请重新打开导出');
+        return request('chapter-export',path,{method:'POST',
+          payload:{workspace:path,confirm:'export-v2-chapters',start,sourceSha256,boundariesSha256}});
+      },{guardDoc:true});
+      if(!result?.exported||result.chapterCount!==boundaries.length||!Array.isArray(result.files)||
+         result.files.some((file,i)=>file!==boundaries[i]?.[1]))
+        throw Error('导出回执不完整，请核对输出目录');
+      status.textContent='已导出 '+result.chapterCount+' 个章节文件，复制 '+result.mediaCount+' 个媒体文件。';
+      report(status.textContent+' · chapters/','ok');
+    }catch(error){status.textContent='导出失败：'+error.message;report(status.textContent,'warning');}
+    finally{dialog.removeAttribute('aria-busy');close.disabled=false;render();}
+  };
+  dialog.addEventListener('cancel',e=>{if(dialog.getAttribute('aria-busy')==='true')e.preventDefault();});
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  controls.append(button,close);dialog.append(heading,info,location,list,status,controls);
+  document.body.append(dialog);dialog.showModal();
+}
+function refreshChapterNavigation(){
+  const source=sourceForNotes();
+  const enabled=currentAutoBook(bound)&&!!source.getMdLineIndex();
+  for(const select of navs()){
+    wireNav(select);
+    let group=[...select.querySelectorAll('optgroup')].find(node=>node.label==='章节');
+    if(!enabled){group?.remove();continue;}
+    if(!group){
+      group=document.createElement('optgroup');group.label='章节';
+      group.append(new Option('章节文件',CHAPTER_ACTION));select.append(group);
+    }
+  }
 }
 function chapterNumberControl(visible){
   const bar=picker();if(!bar)return;
@@ -427,7 +505,7 @@ function canLocalEdit(){
     Array.isArray(acknowledged)&&acknowledgedText instanceof Map;
 }
 function autoVisible(){
-  return !document.hidden&&(Boolean($('#workspace')?.getClientRects().length)||Boolean($('#v2-sql-actions-dialog')?.open));
+  return !document.hidden&&(Boolean($('#workspace')?.getClientRects().length)||Boolean($('#v2-sql-actions-dialog')?.open)||Boolean($('#v2-chapter-actions-dialog')?.open));
 }
 function autoActivity(){
   autoTouched=Date.now();autoForced=false;
@@ -699,6 +777,7 @@ function navs(){return [...document.querySelectorAll('.ocr-source-file-select')]
 function wireNav(select){
   if(select.dataset.v2MineruWired)return;
   select.dataset.v2MineruWired='yes';
+  let previousSelection=select.value;
   // Tom Select owns only the visible navigation projection. Its optgroup
   // header is clickable; the underlying native <select> remains the same
   // authority for SQL table selection. No additional toolbar control.
@@ -708,13 +787,21 @@ function wireNav(select){
     const header=event.target.closest('.optgroup-header');
     // Tom Select derives numeric data-group IDs from native optgroups; the
     // displayed SQL label, not that unstable ID, is the group identity.
-    if(!header?.closest('.optgroup')||header.textContent.trim()!=='SQL')return;
+    if(!header?.closest('.optgroup'))return;
+    const label=header.textContent.trim();
+    if(label!=='SQL'&&label!=='章节')return;
     event.preventDefault();
     event.stopPropagation();
     adapter.tom.close();
-    openSQLActions();
+    if(label==='章节')openChapterActions();else openSQLActions();
   },true);
   select.addEventListener('change',()=>{
+    if(select.value===CHAPTER_ACTION){
+      // Action-only entry: keep the real file navigator on its old selection.
+      select.value=[...select.options].some(o=>o.value===previousSelection)?previousSelection:select.options[0]?.value||'';
+      adapter.refresh();openChapterActions();return;
+    }
+    previousSelection=select.value;
     const table=tableForValue(select.value);
     if(!table)return;
     const settingPane=Boolean(select.closest('#settings-workspace'));
@@ -745,6 +832,7 @@ function revealPhysicalTables(tables){
       `${tableLabel(name)} · ${name}`,valueForTable(name))));
     if([...select.options].some(option=>option.value===previous))select.value=previous;
   }
+  refreshChapterNavigation();
 }
 function picker(){return $('#workspace .ocr-ag-toolbar');}
 const currentOwnedLF=()=>Boolean($('#workspace #editor')?.v2SourcePort?.getState().ownedLF);
@@ -1653,9 +1741,10 @@ document.addEventListener('v2-cm-protected-separator',()=>
   report('跨块编辑归属不明确，已拒绝；完整行删除仍保留逻辑块','warning'));
 document.addEventListener('v2-cm-session',event=>{
   const {kind,dirty,blocks,localDraft}=event.detail||{};
-  if(kind==='clear'||kind==='load'){localDraftPending=false;localDraftConflict=false;}
+  if(kind==='clear'||kind==='load'){localDraftPending=false;localDraftConflict=false;if(kind==='clear')queueMicrotask(refreshChapterNavigation);}
   if(kind==='clear'){renderedTitleScope=null;chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
   if(kind==='load'){
+    queueMicrotask(refreshChapterNavigation);
     const port=$('#workspace #editor')?.v2SourcePort;
     acknowledged=structureCopy(port?.getStructureRows()||[]);
     acknowledgedText=textCopy(port?.getBlocks()||[]);

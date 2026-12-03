@@ -57,3 +57,15 @@
 .v2-directory-edit-mode [data-kind=warning]{color:#e3c28c;}
 .v2-directory-edit-mode [data-kind=error]{color:#e67e80;}
 .v2-directory-edit-mode [data-kind=ok]{color:#a7c080;}
+
+#v2-chapter-actions-dialog{
+  padding:20px 22px 18px;width:min(650px,calc(100vw - 32px));max-width:100%;max-height:85vh;
+  box-sizing:border-box;border:1px solid #72816e;border-radius:10px;background:#293b3c;color:#d3c6aa;
+  font:var(--ocr-navigation-font-size,10pt)/1.5 'OCR2MD Sarasa',monospace}
+#v2-chapter-actions-dialog::backdrop{background:rgba(0,0,0,.62)}
+#v2-chapter-actions-dialog h2{font:inherit;font-size:1.22em;font-weight:700;margin:0 0 12px;color:#a7c080}
+#v2-chapter-actions-dialog p{margin:10px 0;overflow-wrap:anywhere}
+#v2-chapter-actions-dialog .v2-chapter-actions-list{max-height:38vh;overflow:auto;padding:8px 12px 8px 32px;border:1px solid #60766b;overflow-wrap:anywhere}
+#v2-chapter-actions-dialog .v2-chapter-actions-buttons{display:flex;justify-content:flex-end;gap:9px;flex-wrap:wrap;margin-top:16px}
+#v2-chapter-actions-dialog button{min-height:38px;padding:7px 13px;border-radius:6px;border:1px solid #60766b;background:#344349;color:#d3c6aa;font:inherit;cursor:pointer}
+#v2-chapter-actions-dialog button:disabled{opacity:.42;cursor:default}

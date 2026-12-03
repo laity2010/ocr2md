@@ -1,7 +1,7 @@
 /** WP11A. V2 adapter of Main chapterAssignments/chapterStartFormat.
  * Only the current common MD Line index is authoritative.
  * The .cmd.chapter.md naming follows Main wcp-chapter-files.js.
- * No export, separate document or table is created here.
+ * No editable chapter document or table is created here.
  */
 // A typed start such as "00", "0000", or "007" defines both the numeric
 // starting point and the exact minimum width of the exported filenames.
@@ -86,4 +86,22 @@ export function planChapterBoundary(index,ref,checked){
   const target=saved?.row??row;
   return [Object.freeze({ref:index.makeRef(target.source_line),beforeText:target.md_line,
     afterText:saved?html:html+'\n'+row.md_line})];
+}
+
+/** Same chapter boundaries and filenames as AG, without internal markers.
+ * Retain pre-title material, other content and exact LF boundaries. */
+export function planChapterFiles(index,source,start='000'){
+  if(typeof source!=='string'||index.rows.map(r=>r.md_line+'\n').join('')!==source)
+    throw Error('章节正文与当前 MD Line 不一致');
+  const projection=projectChapterBoundaries(index,start);
+  if(!projection.chapters.length)throw Error('文档没有章节标题');
+  const markers=new Set(projection.titles.map(row=>marker(index,row)?.row.source_line).filter(Boolean));
+  const chapters=projection.chapters;
+  const files=chapters.map((chapter,i)=>{
+    const from=i===0?1:chapter.source_line;
+    const to=chapters[i+1]?.source_line??index.rows.length+1;
+    return {name:chapter.file,content:index.rows.slice(from-1,to-1)
+      .filter(row=>!markers.has(row.source_line)).map(row=>row.md_line+'\n').join('')};
+  });
+  return {boundaries:chapters.map(c=>[c.source_line,c.file]),files};
 }

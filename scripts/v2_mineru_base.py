@@ -1049,6 +1049,12 @@ def media_dispatch(operation,method,folder,payload,query,common):
 def dispatch(operation,method,folder,payload,query,common):
     if operation.startswith('media-'):
         return media_dispatch(operation,method,folder,payload,query,common)
+    if operation=='chapter-export':
+        if method!='POST':raise BaseError(405,'章节导出仅可 POST')
+        from v2_chapter_export import export
+        common.probe(folder)
+        try:return export(folder,existing_markdown(folder),payload)
+        except ValueError as error:raise BaseError(422,str(error)[:300]) from error
     if operation=='logical-rebuild':
         if method!='POST':raise BaseError(405,'逻辑表重建只能 POST')
         return rebuild_logical_only(folder,payload,common)
