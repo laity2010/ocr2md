@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"6ab8a6bb6aff47318c16cb76f582410a","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2d039575f0ab9954fed6365c80cedb775807041d","event":"START","utc":"2026-12-03T06:03:33.284569+00:00","wp":"WP11D","goal":"章节导航组与真实导出作为一个可验收功能；复用标题章节分界及已确认CM6/SQL一致快照，原目录chapters独立输出，完整本地媒体复制和路径修订，缺失媒体或手改输出拒绝覆盖，原SQL/正文不改，双浏览器与后端验收、正式发布","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"6ab8a6bb6aff47318c16cb76f582410a","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2d039575f0ab9954fed6365c80cedb775807041d","event":"RUN_START","utc":"2026-12-03T06:08:29.292933+00:00","phase":"wp11d-build-test","step":"2dc8655e78ae42799a3ca7b5ec3edf5d"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"6ab8a6bb6aff47318c16cb76f582410a","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2d039575f0ab9954fed6365c80cedb775807041d","event":"RUN_EXIT","utc":"2026-12-03T06:08:51.885210+00:00","phase":"wp11d-build-test","step":"2dc8655e78ae42799a3ca7b5ec3edf5d","exit_code":1}
