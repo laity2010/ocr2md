@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"9bad10b648f741f88d0dcf597a3ebe82","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"5f87426927877312b925f71a05d4fe6d0e62d44a","event":"START","utc":"2026-12-03T03:03:36.864108+00:00","wp":"WP11C","goal":"修复标题View尾部章节checkbox回顶；章节CM6事务不冒充导航；标题同视图数据更新保留AG视口，真实跨窗定位继续生效；长列表双浏览器和保存后验收；不改其他View及SQL，正式发布","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"9bad10b648f741f88d0dcf597a3ebe82","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"5f87426927877312b925f71a05d4fe6d0e62d44a","event":"RUN_START","utc":"2026-12-03T03:05:24.017271+00:00","phase":"wp11c-build-test","step":"dcdf10b1c86247b98ee643c00861c167"}
