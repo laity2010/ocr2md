@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"01207a7068b84a198a332cdeeec1c79c","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"d2db418174513144defe5709674cfe672550f179","event":"START","utc":"2026-12-03T10:02:31.926114+00:00","wp":"WP08C","goal":"大PDF真实按需加载：保留PDF.js页树校验与V1渲染；V2用公开PDFDataRangeTransport细粒度8KiB批量范围接口，F02同原件只读授权，版本绑定、限量、重试/取消及进度；傅科摆首屏<25%原字节且请求远少于431、远页/映射与双浏览器回归；不改原PDF/SQL；正式发布","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"01207a7068b84a198a332cdeeec1c79c","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"d2db418174513144defe5709674cfe672550f179","event":"RUN_START","utc":"2026-12-03T10:06:47.386170+00:00","phase":"wp08c-build-test","step":"f83cec5d31f941d7ac89c1b7c8058582"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"01207a7068b84a198a332cdeeec1c79c","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"d2db418174513144defe5709674cfe672550f179","event":"RUN_EXIT","utc":"2026-12-03T10:08:43.457963+00:00","phase":"wp08c-build-test","step":"f83cec5d31f941d7ac89c1b7c8058582","exit_code":1}
