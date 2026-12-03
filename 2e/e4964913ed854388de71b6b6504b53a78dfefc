@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"5694bb585cf54b9a8d702047d0968d37","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2ee4964913ed854388de71b6b6504b53a78dfefc","event":"START","utc":"2026-12-03T03:12:21.203786+00:00","wp":"WP11C-R","goal":"可追溯回退失败2ee49649至已验收5f874269；恢复源码完全一致、验证线上仍为原基线，不发布失败版本；独立重新施工","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"5694bb585cf54b9a8d702047d0968d37","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2ee4964913ed854388de71b6b6504b53a78dfefc","event":"RUN_START","utc":"2026-12-03T03:12:52.548744+00:00","phase":"wp11c-r-baseline","step":"3e2a68e93d4e4a44b1d30d1c334f952e"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"5694bb585cf54b9a8d702047d0968d37","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2ee4964913ed854388de71b6b6504b53a78dfefc","event":"RUN_EXIT","utc":"2026-12-03T03:13:05.166321+00:00","phase":"wp11c-r-baseline","step":"3e2a68e93d4e4a44b1d30d1c334f952e","exit_code":0}
