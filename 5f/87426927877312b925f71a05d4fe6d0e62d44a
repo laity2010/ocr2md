@@ -3,3 +3,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"9bad10b648f741f88d0dcf597a3ebe82","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"9bad10b648f741f88d0dcf597a3ebe82","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"5f87426927877312b925f71a05d4fe6d0e62d44a","event":"RUN_START","utc":"2026-12-03T03:05:24.017271+00:00","phase":"wp11c-build-test","step":"dcdf10b1c86247b98ee643c00861c167"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"9bad10b648f741f88d0dcf597a3ebe82","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"5f87426927877312b925f71a05d4fe6d0e62d44a","event":"RUN_EXIT","utc":"2026-12-03T03:06:58.671666+00:00","phase":"wp11c-build-test","step":"dcdf10b1c86247b98ee643c00861c167","exit_code":1}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"9bad10b648f741f88d0dcf597a3ebe82","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"5f87426927877312b925f71a05d4fe6d0e62d44a","event":"END","utc":"2026-12-03T03:11:55.536887+00:00","result":"FAIL","commit":"2ee4964913ed854388de71b6b6504b53a78dfefc","evidence":"上轮提前结束违宪；测试日志 /tmp/ocr2md-wp11c-build-test.log，错误选择器超时，exit 1；失败源码保全于独立证据分支，线上仍为5f874269，禁止发布失败版本。","release":"FORBIDDEN","remote_ref":"refs/heads/evidence/v2-wp11c-fail-20261203"}
