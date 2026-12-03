@@ -66,7 +66,7 @@ def server(folder,port=0):
             if parsed.path=='/fixture-stats':
                 return self.respond(200,json.dumps(stats),'application/json')
             if parsed.path=='/labs/lab-ocr-v2/api/mineru-base/pdf':
-                item={'range':self.headers.get('Range'),'method':self.command,'bytes':0,'status':None}
+                item={'range':self.headers.get('Range'),'batch':__import__('urllib.parse',fromlist=['parse_qs']).parse_qs(parsed.query).get('batch',[None])[0],'method':self.command,'bytes':0,'status':None}
                 stats.append(item);self.pdf_stat=item
                 original=self.wfile
                 class Writer:
@@ -104,15 +104,33 @@ class RangeTests(unittest.TestCase):
             self.assertGreater(size,64*1024*1024)
             with path.open('rb') as f:before=hashlib.file_digest(f,'sha256').hexdigest()
             http=server(folder);thread=threading.Thread(target=http.serve_forever,daemon=True);thread.start()
-            def req(method='GET',range_=None,cookie='fixture=allowed',workspace='/demo/books/wp17-pdf'):
+            def req(method='GET',range_=None,cookie='fixture=allowed',workspace='/demo/books/wp17-pdf',extra=''):
                 c=HTTPConnection('127.0.0.1',http.server_port,timeout=10)
                 headers={'Cookie':cookie}
                 if range_ is not None:headers['Range']=range_
-                c.request(method,'/labs/lab-ocr-v2/api/mineru-base/pdf?workspace='+workspace,headers=headers)
+                c.request(method,'/labs/lab-ocr-v2/api/mineru-base/pdf?workspace='+workspace+extra,headers=headers)
                 r=c.getresponse();result=(r.status,dict(r.getheaders()),r.read());c.close();return result
             try:
                 code,h,body=req('HEAD')
                 self.assertEqual((code,h['Content-Length'],h['Accept-Ranges'],body),(200,str(size),'bytes',b''))
+                version=h['X-OCR2MD-PDF-Version']
+                self.assertRegex(version,r'^[a-f0-9]{64}$')
+                batch='&version='+version+'&batch=0-8,'+str(size-32)+'-'+str(size)
+                code,h,body=req(extra=batch)
+                with path.open('rb') as f:
+                    first=f.read(8);f.seek(size-32);last=f.read(32)
+                self.assertEqual((code,body,h['X-OCR2MD-PDF-Version'],h['X-OCR2MD-PDF-Ranges']),(200,first+last,version,'2'))
+                self.assertEqual(req(extra=batch,cookie='')[0],403)
+                self.assertEqual(req(extra=batch,workspace='/outside')[0],403)
+                self.assertEqual(req('HEAD',extra=batch)[0],405)
+                self.assertEqual(req(extra=batch,range_='bytes=0-7')[0],405)
+                self.assertEqual(req(extra=batch.replace(version,'0'*64))[0],409)
+                for bad in ('0-0','0-9,8-10','8-10,0-8',f'{size}-{size+1}'):
+                    self.assertEqual(req(extra='&version='+version+'&batch='+bad)[0],416)
+                self.assertEqual(req(extra='&version='+version+'&batch=0-1048577')[0],413)
+                self.assertEqual(req(extra='&version='+version+'&batch='+','.join(f'{i}-{i+1}' for i in range(97)))[0],422)
+                self.assertEqual(req(extra='&version='+version+'&batch=invalid')[0],422)
+
                 code,h,body=req(range_='bytes=0-65535')
                 self.assertEqual((code,h['Content-Range'],len(body)),(206,f'bytes 0-65535/{size}',65536))
                 self.assertTrue(body.startswith(b'%PDF-'))

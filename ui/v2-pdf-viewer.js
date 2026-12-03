@@ -3,6 +3,7 @@
  * by mountLabOcrPdf()/layoutPbsLabels from copied V1 files.
  */
 import {mountLabOcrPdf} from './lab-ocr/pdf-viewer.js';
+import {prepareV2PdfLoad} from './v2-pdf-range-transport.js';
 import {projectV2PDFEvidence,emptyLogicalIds} from './v2-pdf-evidence-adapter.js';
 import {focusLogical} from './v2-pane-focus.js';
 import {isSyntheticId} from './v2-legacy-block-id.js';
@@ -134,15 +135,17 @@ export function mountV2PDF(host,{toolbar}={}){
     if(selectedId!==null)focusId(selectedId,false);
     return true;
   };
-  const load=async (path,evidence,reason='')=>{
+  const load=async (path,evidence,reason='',force=false)=>{
     if(disposed||!path)return false;
-    if(native&&workspace===path)return ready;
+    if(native&&workspace===path&&!force)return ready;
     clear();
     const stamp=generation;
     let data=null;mappingReason=reason;
     if(evidence)try{data=projectV2PDFEvidence(evidence);}catch(error){mappingReason=error.message;}
     const viewer=mountLabOcrPdf({
-      surface:host,toolbar,onStatus:notify,pdfUrlPrefix:PDF_URL,
+      surface:host,toolbar,onStatus:notify,pdfUrlPrefix:PDF_URL,prepareLoad:prepareV2PdfLoad,
+      onLoadFailure:()=>{if(stamp===generation)ready=false;},
+      onRetry:()=>{if(stamp===generation&&!disposed)void load(path,projection?.map??evidence,mappingReason,true).catch(()=>{});},
     });
     native=viewer;projection=data;workspace=path;
     // On Frame toolbar zoom changes PDF.js can replace a cached page without

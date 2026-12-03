@@ -93,7 +93,7 @@ try{
    await page.route('**/labs/lab-frame/api/workspace-io/session',r=>fulfill(r,{authorized:true}));
    await page.route('**/labs/lab-ocr-v2/api/mineru-base/**',async route=>{
      const req=route.request(),u=new URL(req.url()),op=u.pathname.split('/').at(-1);
-     if(op==='pdf')return pdfMode?route.fulfill({status:200,contentType:'application/pdf',body:pdfBytes}):fulfill(route,{error:'No PDF in disposable fixture'},404);
+     if(op==='pdf')return pdfMode?(route.request().method()==='HEAD'?route.fulfill({status:200,headers:{'content-length':String(pdfBytes.length),'accept-ranges':'bytes','x-ocr2md-pdf-version':'a'.repeat(64)}}):route.fulfill({status:200,contentType:'application/pdf',body:pdfBytes})):fulfill(route,{error:'No PDF in disposable fixture'},404);
      const payload=req.method()==='POST'?req.postDataJSON():{};
      if(mediaMode&&op==='media-file'){
        const result=py('import base64\ndata,kind=base.dispatch("media-file","GET",folder,{},args["query"],Stub())\nprint(json.dumps({"body":base64.b64encode(data).decode(),"kind":kind}))',folder,{query:{path:[u.searchParams.get('path')]}});

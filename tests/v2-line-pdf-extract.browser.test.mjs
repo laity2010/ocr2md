@@ -46,6 +46,7 @@ try{
     hasTouch:true,...(name==='iPad-WebKit'?{userAgent:'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'}:{})});
    const errors=[];page.on('pageerror',e=>errors.push(e.message));
    let mdCommits=0,structurePosts=0,pdfGets=0;
+   let leaseSession=null;const leaseToken='wp17-fixture-edit-token';
    rows[0].md_block='';rows[1].md_block='Second row';rows[2].md_block='Third row';
    if(large)await page.context().addCookies([{name:'fixture',value:'allowed',url}]);
    await page.addInitScript(directory=>localStorage.setItem('ocr2md.lab-ocr-v2-frame.settings.json.v1',JSON.stringify({settings:{
@@ -68,9 +69,12 @@ try{
       rows:logical?rows:rows.map(r=>({blockid:r.base_blockid,block_group:'para_blocks',block_type:'text',block_json:'{"type":"text"}'}))});
     }
     if(op==='markdown')return respond(snapshot());
+    if(op==='edit-acquire'){leaseSession=req.headers()['x-ocr2md-edit-session'];assert(leaseSession);return respond({token:leaseToken,remainingMs:90000});}
+    if(op==='edit-renew'||op==='edit-release'){assert.equal(req.headers()['x-ocr2md-edit-session'],leaseSession);assert.equal(req.headers()['x-ocr2md-edit-token'],leaseToken);if(op==='edit-release')leaseSession=null;return respond({held:op==='edit-renew',remainingMs:90000});}
     if(op==='pdf-map')return raw?respond({error:'分卷来源不匹配'},409):respond(pdfMap);
-    if(op==='pdf'){pdfGets++;if(large)return route.continue();return route.fulfill({status:200,contentType:'application/pdf',body:pdf});}
+    if(op==='pdf'){if(req.method()==='GET')pdfGets++;if(large)return route.continue();if(req.method()==='HEAD')return route.fulfill({status:200,headers:{'content-length':String(pdf.length),'accept-ranges':'bytes','x-ocr2md-pdf-version':'a'.repeat(64)}});return route.fulfill({status:200,contentType:'application/pdf',body:pdf});}
     if(op==='md-commit'){
+     assert.equal(req.headers()['x-ocr2md-edit-session'],leaseSession);assert.equal(req.headers()['x-ocr2md-edit-token'],leaseToken);
      const body=req.postDataJSON();mdCommits++;
      assert.equal(body.confirm,'commit-v2-md');assert.equal(body.workspace,book);
      assert(body.changes.every(item=>Object.keys(item).sort().join(',')==='after,before,logicalId'));
@@ -136,7 +140,7 @@ try{
      await pageInput.fill('1');await pageInput.dispatchEvent('change');
      await page.waitForFunction(()=>document.querySelector('.lab-ocr-pdf-page')?.value==='1');
      const stats=await (await fetch(new URL('/fixture-stats',url))).json();
-     const ranges=stats.filter(x=>x.status===206);
+     const ranges=stats.filter(x=>x.status===206||x.status===200&&x.batch);
      assert(ranges.length>=2,JSON.stringify(stats));
      const bytes=stats.reduce((sum,r)=>sum+r.bytes,0);
      assert(bytes<8*1024*1024,'downloaded too much before rendering: '+bytes);
@@ -146,6 +150,8 @@ try{
    assert.deepEqual(await source.evaluate(el=>el.v2SourcePort.getBlocks().map(x=>x.markdownText)),['','Second row','Third row']);
    // The first stock lineNumbers extension is REPLACED, not stacked. V1 only
    // current focus line shows a true button with a popup.
+   await source.locator('.cm-content').click({position:{x:30,y:20}});
+   await page.waitForFunction(()=>document.querySelector('#workspace #editor').v2SourcePort.getState().readOnly===false,null,{timeout:15000});
    await source.evaluate(el=>el.v2SourcePort.locateLogicalId(12));
    await page.waitForFunction(()=>document.querySelector('#workspace .ocr-cm-line-number-button'),null,{timeout:12000});
    assert.equal(await source.locator('.ocr-cm-line-button-gutter').count(),1);
@@ -168,6 +174,9 @@ try{
    // The original V1 button is disabled before PDF selection; no PDF source
    // text means NO fallback from the nonempty MD Block in the next row.
    const extract=page.locator('#workspace .lab-ocr-pdf-extract-text');
+   // Current CM6 undo may focus a native PDF box through cross-pane sync.
+   // Explicitly clear focus to establish the no-selection precondition.
+   await pdfHost.evaluate(el=>el.v2PDFPort.getV1Preview().clearFocus());
    assert.equal(await extract.isDisabled(),true);
    await pdfHost.evaluate(el=>el.v2PDFPort.focusId(12,true));
    await page.waitForFunction(()=>document.querySelector('#workspace .lab-ocr-pdf-pbs-tag[data-block-id="12"]'),null,{timeout:15000});

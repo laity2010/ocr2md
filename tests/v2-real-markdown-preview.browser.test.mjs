@@ -89,7 +89,7 @@ try{
             body:JSON.stringify({saved:true,changedRows:body.changes.length,logicalCount:267})});
         }
         if(op==='pdf-map')return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(projection)});
-        if(op==='pdf'){pdfGets++;return route.fulfill({status:200,contentType:'application/pdf',body:pdfBytes});}
+        if(op==='pdf'){if(route.request().method()==='HEAD')return route.fulfill({status:200,headers:{'content-length':String(pdfBytes.length),'accept-ranges':'bytes','x-ocr2md-pdf-version':'a'.repeat(64)}});pdfGets++;return route.fulfill({status:200,contentType:'application/pdf',body:pdfBytes});}
         if(op==='markdown'){markdownGets++;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(snapshot)});}
         if(op==='md-commit' && process.env.V2_TEST_WP21_ONLY){
           const body=req.postDataJSON();
