@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"be0fd2c7283c406cb01d7bcd0f2ad503","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"0c284bcb7c33b84ff562a39c53c8d5c88acd6114","event":"START","utc":"2026-12-03T02:01:26.032682+00:00","wp":"WP11A","goal":"迁入Main章节定界：标题View原列序后新增章节checkbox和章节文件，默认全选首项固定，完整MDLine顺序计算归属和Main文件名编号；同逻辑块CM6 HTML标定、Undo/Redo、旧值CAS；标题专用起始编号，不增表，不切割正文；章节导航/实体导出另行实施；双浏览器隔离验收并发布","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"be0fd2c7283c406cb01d7bcd0f2ad503","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"0c284bcb7c33b84ff562a39c53c8d5c88acd6114","event":"RUN_START","utc":"2026-12-03T02:04:18.959313+00:00","phase":"wp11a-build-test","step":"aa0fca6a2b2043b0837d5f6a9bfcf837"}
