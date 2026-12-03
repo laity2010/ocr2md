@@ -64,7 +64,7 @@ function rememberRevision(snapshot){
 function forgetRevision(){knownRevision=null;versionEpoch++;}
 const canWrite=()=>!leaseTransition&&leaseState().held&&leaseState().workspace===bound;
 let agView='frame',savedLogicalFilter=null,renderedView='frame';
-let chapterStart='000',chapterIndex=null,chapterProjection=null,chapterNumberInput=null;
+let chapterStart='000',chapterIndex=null,chapterProjection=null,chapterNumberInput=null,renderedTitleScope=null;
 function chapterRows(index){
   if(chapterIndex!==index||!chapterProjection){
     chapterIndex=index;chapterProjection=projectChapterBoundaries(index,chapterStart);
@@ -1023,7 +1023,7 @@ function focusAGNote(port,focus){
   noteFocusKey=row?.note_row_id??null;
   port.focusRow('note_row_id',noteFocusKey);
 }
-function renderGrid(state){
+function renderGrid(state,{focusRequested=false}={}){
   const port=$('#workspace .ocr-outline-grid')?.v2BaseGridPort;
   if(!port)throw Error('AG 公共数据显示接口尚未就绪');
   if(port!==wiredGrid){
@@ -1106,8 +1106,18 @@ function renderGrid(state){
           table:selectedTable,row:line,workspace:bound,lineRow:true,sourceLine:line.source_line}}));
         return;
       }
+      let row=event.data;
+      if(selectedTable==='logical_block'&&agView==='title'&&isLineView(agView)){
+        if(event.event?.target?.closest?.('.v2-chapter-checkbox-hit'))return;
+        const index=sourceForNotes()?.getMdLineIndex();
+        if(!index)return;
+        // A decorated title row must resolve to the current raw MD Line
+        // before the existing coordinator's strict snapshot check.
+        row=row.chapter_ref?index.resolve(row.chapter_ref):index.atSourceLine(row.source_line)===row?row:null;
+        if(!row)return;
+      }
       document.dispatchEvent(new CustomEvent('v2-ag-row-click',{
-        detail:{table:selectedTable,row:event.data,workspace:bound,
+        detail:{table:selectedTable,row,workspace:bound,
           lineRow:selectedTable==='logical_block'&&isLineView(agView),
           sourceLine:selectedTable==='logical_block'?(isLineView(agView)?event.data.source_line:
             agView==='title'?titleClickLine(event.data,event.event?.target):null):null}}));
@@ -1143,6 +1153,10 @@ function renderGrid(state){
   // native resize handle must allow both shrinking and expanding.
   const page=logical?filterLogicalAG(state.rows,currentLogicalId(),all):null;
   const chapterView=lineView&&nextView==='title';
+  const titleScope=chapterView?(all?'all':String(page.p)):null;
+  const preserveTitleViewport=chapterView&&renderedView==='title'&&
+    renderedDataTable==='logical_block:chapter-title'&&renderedTitleScope===titleScope&&!focusRequested;
+  renderedTitleScope=titleScope;
   const commonRows=chapterView?chapterRows(lineIndex):lineIndex?.rows;
   const lineRows=tableView?(all?tableRows:tableRows.filter(r=>r.p===page.p)):mediaView?(all?mediaRows:mediaRows.filter(r=>lineIndex.atSourceLine(r.line_no)?.p===page.p)):breakView?(all?breaks:breaks.filter(r=>r.p===page.p)):latexView?(all?formulas:formulas.filter(r=>r.p===page.p)):noteView?(all?notes.rows:notes.rows.filter(r=>r.p===page.p)):lineView?(all?commonRows:commonRows.filter(r=>r.p===page.p)):null;
   const visibleRows=lineRows||page?.rows||state.rows;
@@ -1296,7 +1310,7 @@ function renderGrid(state){
     });
   if(!sameRows){
     const currentViewFilter=!switchingView&&nextView!=='frame'?port.getFilterModel():null;
-    port.setRows(rows);renderedRows=rows;renderedDataTable=dataTable;
+    port.setRows(rows,{preserveViewport:preserveTitleViewport});renderedRows=rows;renderedDataTable=dataTable;
     // The common page scope can briefly omit a selected Type. Preserve the
     // view filter through the ordinary AG row refresh, not a separate dataset.
     if(currentViewFilter)port.setFilterModel(currentViewFilter);
@@ -1309,7 +1323,7 @@ function renderGrid(state){
   }
   if(logical&&!noteView&&!latexView&&!breakView&&!mediaView&&!tableView)port.fitColumns({pbs:pbsWidth,block_type:typeWidth});
   if(mediaView)focusAGMedia(port,lastFocus);
-  else if(lastFocus){
+  else if(lastFocus&&!preserveTitleViewport){
     if(breakView)focusAGBreak(port,lastFocus);
     else if(latexView)focusAGLatex(port,lastFocus);
     else if(noteView)focusAGNote(port,lastFocus);
@@ -1601,7 +1615,7 @@ document.addEventListener('v2-sync-focus',event=>{
     const logical=logicalState?.rows.find(item=>item.logical_id===row.logicalId);
     if(!logical)return;
     if(logical.p!==visibleLogicalP&&!allForView()){
-      renderGrid(logicalState);
+      renderGrid(logicalState,{focusRequested:true});
       return;
     }
     visibleLogicalP=logical.p;
@@ -1640,7 +1654,7 @@ document.addEventListener('v2-cm-protected-separator',()=>
 document.addEventListener('v2-cm-session',event=>{
   const {kind,dirty,blocks,localDraft}=event.detail||{};
   if(kind==='clear'||kind==='load'){localDraftPending=false;localDraftConflict=false;}
-  if(kind==='clear'){chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
+  if(kind==='clear'){renderedTitleScope=null;chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
   if(kind==='load'){
     const port=$('#workspace #editor')?.v2SourcePort;
     acknowledged=structureCopy(port?.getStructureRows()||[]);

@@ -24,7 +24,12 @@ export function mountAGTableBrowser(host,{columns=[],rows=[],getRowId,rowClassRu
     fitColumns:widths=>{const current=new Map(grid.getColumnState().map(c=>[c.colId,c.width]));const changes=Object.entries(widths).filter(([key,width])=>!manualWidths.has(liveTable+':'+key)&&current.has(key)&&Math.abs(current.get(key)-width)>1).map(([key,width])=>({key,newWidth:width}));if(changes.length)grid.setColumnWidths(changes,'api');},
     getColumnState:()=>grid.getColumnState(),
     setRowHeight:height=>{if(grid.getGridOption('rowHeight')!==height){grid.setGridOption('rowHeight',height);grid.resetRowHeights();}},
-    setRows:rows=>grid.setGridOption('rowData',rows),
+    setRows:(rows,{preserveViewport=false}={})=>{
+      // Keep navigation as the default; an in-place data refresh can
+      // explicitly request AG's own viewport preservation.
+      grid.setGridOption('suppressScrollOnNewData',Boolean(preserveViewport));
+      grid.setGridOption('rowData',rows);
+    },
     getColumns:()=>grid.getColumnDefs(),
     getFilterModel:()=>grid.getFilterModel(),
     setFilterModel:model=>grid.setFilterModel(model),

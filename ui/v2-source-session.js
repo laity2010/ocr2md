@@ -30,7 +30,7 @@ import './v2-source-session.css';
 
 export function mountV2Source(host){
   let book='',loaded=false,blocks=[],dirty=false,programmatic=false,ownedLF=false;
-  let canEdit=()=>true,canLocalEdit=()=>false,localDraftPermit=false,asyncEditPending=0;
+  let canEdit=()=>true,canLocalEdit=()=>false,localDraftPermit=false,chapterMarking=false,asyncEditPending=0;
   const editCompartment=new Compartment();
   let persistedStructureSignature='',persistedTextSignature='';
   const structureEffect=StateEffect.define();
@@ -328,7 +328,8 @@ export function mountV2Source(host){
           const blockChanged=row.logicalId!==selectedId;
           selectedId=row.logicalId;selectedLine=line;
           if(blockChanged)queueMicrotask(()=>{if(loaded&&selectedId===row.logicalId)setFocused(row);});
-          publishFocus({sourceLine:line,origin:'cm6',intent:'click',elementId:String(row.logicalId)});
+          // A title metadata change is not a click on the mapped caret.
+          if(!chapterMarking)publishFocus({sourceLine:line,origin:'cm6',intent:'click',elementId:String(row.logicalId)});
         }
       }
     }),
@@ -623,7 +624,10 @@ export function mountV2Source(host){
       return localDraft(()=>{
         if(index!==getMdLineIndex())throw Error('章节标题已变化，请重新选择');
         const updates=planChapterBoundary(index,ref,checked);
-        return updates.length?replaceMdLines(updates,{allowMultiline:true}):0;
+        if(!updates.length)return 0;
+        chapterMarking=true;
+        try{return replaceMdLines(updates,{allowMultiline:true});}
+        finally{chapterMarking=false;}
       });
     },
     setLocalEditGuard(fn){canLocalEdit=fn;refresh();},
