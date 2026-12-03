@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"58c8f9519f1f4457a8a4e5e65f50bf77","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"2f8b0fca62fe4acfe20ab5ab546f04c9def20249","event":"START","utc":"2026-12-03T03:14:03.936948+00:00","wp":"WP11C2","goal":"从WP11B等同恢复点独立修正标题View非导航刷新回顶；AG原生保留视口，消除标定伪定位，真实导航保持；实际AG版本滚动容器验证，双浏览器及原章节回归，发布与END","retrospective":false}
