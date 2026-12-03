@@ -10,6 +10,7 @@ import {pageForLogical,logicalAtOffset} from './v2-focus-map.js';
 import {filterLogicalAG} from './v2-logical-ag-filter.js';
 import {AG_VIEWS,viewColumns,viewFilter,titleClickLine,usesMdLines,mdLineColumns} from './v2-ag-views.js';
 import {effectiveBlockType} from './v2-live-block-type.js';
+import {chapterStartFormat,projectChapterBoundaries,planChapterBoundary} from './v2-chapter-boundary.js';
 import './v2-ag-views.css';
 import {resolveV2NoteEndpoint,noteMatchColumns} from './v2-note-match.js';
 import {createV2NoteSession} from './v2-note-session.js';
@@ -63,6 +64,70 @@ function rememberRevision(snapshot){
 function forgetRevision(){knownRevision=null;versionEpoch++;}
 const canWrite=()=>!leaseTransition&&leaseState().held&&leaseState().workspace===bound;
 let agView='frame',savedLogicalFilter=null,renderedView='frame';
+let chapterStart='000',chapterIndex=null,chapterProjection=null,chapterNumberInput=null;
+function chapterRows(index){
+  if(chapterIndex!==index||!chapterProjection){
+    chapterIndex=index;chapterProjection=projectChapterBoundaries(index,chapterStart);
+  }
+  return chapterProjection.rows;
+}
+function chapterNumberControl(visible){
+  const bar=picker();if(!bar)return;
+  let label=bar.querySelector('.v2-chapter-number');
+  if(!label){
+    label=document.createElement('label');label.className='v2-chapter-number';
+    const input=document.createElement('input');
+    input.type='text';input.inputMode='numeric';input.maxLength=5;
+    input.autocomplete='off';input.spellcheck=false;input.value=chapterStart;
+    input.setAttribute('aria-label','章节文件起始编号');
+    input.title='保留前导零，编号仅影响章节文件名';
+    const apply=()=>{
+      try{
+        const next=chapterStartFormat(input.value).text;
+        if(next!==chapterStart){
+          chapterStart=next;chapterProjection=null;
+          if(agView==='title'&&active&&logicalState)renderGrid(logicalState);
+        }
+      }catch(error){input.value=chapterStart;report(error.message,'warning');}
+    };
+    input.addEventListener('change',apply);
+    input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();apply();}});
+    label.append(document.createTextNode('起始编号 '),input);bar.append(label);
+    chapterNumberInput=input;
+  }
+  label.hidden=!visible;
+}
+function chapterCheckbox(params){
+  const row=params.data;
+  if(row?.line_type!=='title'||!row.chapter_ref)return '';
+  const input=document.createElement('input');
+  input.type='checkbox';input.className='v2-chapter-checkbox';
+  input.checked=row.independent;input.disabled=row.chapter_first;
+  input.title=row.chapter_first?'首项必须作为章节起点':'勾选后独立成章；取消后归入前章';
+  input.setAttribute('aria-label',row.title+' 章节');
+  const hit=document.createElement('label');hit.className='v2-chapter-checkbox-hit';
+  hit.append(input);
+  hit.addEventListener('click',e=>e.stopPropagation());
+  input.addEventListener('click',e=>e.stopPropagation());
+  input.addEventListener('change',e=>{
+    e.stopPropagation();
+    const checked=input.checked;input.checked=row.independent;input.disabled=true;
+    const source=sourceForNotes(),index=source?.getMdLineIndex();
+    void autoEdit(()=>{
+      if(agView!=='title'||sourceForNotes()!==source||source.getMdLineIndex()!==index||
+         !index?.resolve(row.chapter_ref)||rebuilding||saveBlocked)
+        throw Error('章节标题或正文已经变化，请重新选择');
+      const updates=planChapterBoundary(index,row.chapter_ref,checked);
+      if(updates.length)source.replaceMdLines(updates,{allowMultiline:true});
+    },{guardDoc:true}).catch(error=>report(error.message,'warning')).finally(()=>{
+      if(input.isConnected){input.disabled=row.chapter_first;
+        const live=sourceForNotes()?.getMdLineIndex();
+        if(live===index)input.checked=row.independent;
+      }
+    });
+  });
+  return hit;
+}
 let savedLineFilter=null;
 let tableAll=true,savedTableFilter=null;
 let noteAll=true,noteFocusKey=null,savedNoteFilter=null,noteToolbar=null;
@@ -1062,7 +1127,9 @@ function renderGrid(state){
   // The minimum is deliberately smaller than the fitted width: AG Grid's
   // native resize handle must allow both shrinking and expanding.
   const page=logical?filterLogicalAG(state.rows,currentLogicalId(),all):null;
-  const lineRows=tableView?(all?tableRows:tableRows.filter(r=>r.p===page.p)):mediaView?(all?mediaRows:mediaRows.filter(r=>lineIndex.atSourceLine(r.line_no)?.p===page.p)):breakView?(all?breaks:breaks.filter(r=>r.p===page.p)):latexView?(all?formulas:formulas.filter(r=>r.p===page.p)):noteView?(all?notes.rows:notes.rows.filter(r=>r.p===page.p)):lineView?(all?lineIndex.rows:lineIndex.rows.filter(r=>r.p===page.p)):null;
+  const chapterView=lineView&&nextView==='title';
+  const commonRows=chapterView?chapterRows(lineIndex):lineIndex?.rows;
+  const lineRows=tableView?(all?tableRows:tableRows.filter(r=>r.p===page.p)):mediaView?(all?mediaRows:mediaRows.filter(r=>lineIndex.atSourceLine(r.line_no)?.p===page.p)):breakView?(all?breaks:breaks.filter(r=>r.p===page.p)):latexView?(all?formulas:formulas.filter(r=>r.p===page.p)):noteView?(all?notes.rows:notes.rows.filter(r=>r.p===page.p)):lineView?(all?commonRows:commonRows.filter(r=>r.p===page.p)):null;
   const visibleRows=lineRows||page?.rows||state.rows;
   const gridHost=$('#workspace .ocr-outline-grid');
   const cell=gridHost?.querySelector('.ag-cell');
@@ -1136,6 +1203,17 @@ function renderGrid(state){
       suppressHeaderMenuButton:true,suppressHeaderFilterButton:false,
       minWidth:c.field==='md_line'?220:72,width:c.field==='md_line'?420:
         c.field==='pbs'?pbsWidth:c.field==='block_type'?typeWidth:105}));
+    if(chapterView){
+      const filterOptions={pinned:null,resizable:true,sortable:false,filter:EnumCheckboxFilter,
+        suppressHeaderMenuButton:true,suppressHeaderFilterButton:false};
+      // Keep the V2 title preset's first five columns unchanged.
+      columns.splice(5,0,
+        {...filterOptions,field:'independent',headerName:'章节',width:88,minWidth:72,
+          filterValueGetter:p=>p.data?.line_type==='title'?(p.data.independent?'是':'否'):'',
+          cellRenderer:chapterCheckbox},
+        {...filterOptions,field:'chapterFile',headerName:'章节文件',width:220,minWidth:150,
+          filterValueGetter:p=>String(p.data?.chapterFile??''),tooltipField:'chapterFile'});
+    }
   }else if(logical){
     // PBS is pinned only in the default logical-block view.
     columns.unshift({field:'pbs',headerName:'PBS',headerTooltip:'当前逻辑块编号',
@@ -1152,6 +1230,7 @@ function renderGrid(state){
     }
   }
   const controls=logicalControls();
+  chapterNumberControl(chapterView);
   if(!noteToolbar&&picker())noteToolbar=mountNoteToolbar(picker(),{
     getConfig:()=>noteSession.getConfig(),
     onConfig:config=>{
@@ -1193,7 +1272,7 @@ function renderGrid(state){
   const rows=(lineView||noteView||latexView||breakView||mediaView||tableView)?lineRows:logical?view.rows.map(row=>({...row,pbs:`p${row.p}b${row.b}s${row.s}`})):state.rows;
   // Switching presets with identical rows must not reload AG rowData.
   // Existing page scope and live CM6 edits may change the common row set.
-  const dataTable=state.tableName+(tableView?':table':mediaView?':media':breakView?':break':latexView?':latex':noteView?':note':lineView?':line':'');
+  const dataTable=state.tableName+(tableView?':table':mediaView?':media':breakView?':break':latexView?':latex':noteView?':note':chapterView?':chapter-title':lineView?':line':'');
   const sameRows=renderedDataTable===dataTable&&rows.length===renderedRows.length&&
     rows.every((row,i)=>{
       const old=renderedRows[i],keys=Object.keys(row);
@@ -1531,7 +1610,7 @@ document.addEventListener('v2-cm-protected-separator',()=>
   report('跨块编辑归属不明确，已拒绝；完整行删除仍保留逻辑块','warning'));
 document.addEventListener('v2-cm-session',event=>{
   const {kind,dirty,blocks}=event.detail||{};
-  if(kind==='clear'){rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
+  if(kind==='clear'){chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
   if(kind==='load'){
     const port=$('#workspace #editor')?.v2SourcePort;
     acknowledged=structureCopy(port?.getStructureRows()||[]);

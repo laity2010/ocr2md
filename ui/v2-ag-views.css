@@ -12,3 +12,11 @@
 #workspace .v2-ag-title-text .cm-ob-heading-line-4{color:#899c40}
 #workspace .v2-ag-title-text .cm-ob-heading-line-5{color:#569d79}
 #workspace .v2-ag-title-text .cm-ob-heading-line-6{color:#b87b9d}
+
+/* WP11A: title-only boundary controls, same AG Grid and compact V2 toolbar. */
+.v2-chapter-number{display:flex;align-items:center;gap:4px;flex:none;font-size:12px;white-space:nowrap}
+.v2-chapter-number[hidden]{display:none}
+.v2-chapter-number input{width:54px;min-width:0;height:24px;box-sizing:border-box;text-align:center;background:#273934;color:#d3c6aa;border:1px solid #769281;border-radius:3px;font:inherit}
+.v2-chapter-checkbox-hit{display:flex;align-items:center;justify-content:center;height:100%;width:100%;cursor:pointer;touch-action:manipulation}
+.v2-chapter-checkbox{width:17px;height:17px;accent-color:#83a598;cursor:pointer;margin:0}
+.v2-chapter-checkbox:disabled{cursor:default;opacity:.65}

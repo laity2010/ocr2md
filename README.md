@@ -160,6 +160,11 @@ MDLine 的 type 直接继承逻辑行 block_type，即初始化时对应的 Mine
 
 验收：直接索引 14 行、Python Markdown 往返 6/6、真实隔离 SQLite 新书491行/已编辑497行，以及 Chromium/WebKit 的 CM6 索引与公开 mdLines 全字段逐行一致；涵盖 table_caption、table_body、table_footnote、image_body、原始标题及空行、UTF-16 和原文无损。原用户库未主动写入，物理 iPad 未实机验证。
 
+### 3.2 · WP11A 标题章节定界（Main 行为迁入）
+
+- 仅在真实 LF 标题 View 的既有前五列（MD Line、源码行号、PBS、Level、Type）之后增加「章节」checkbox 与「章节文件」。原共同 MD Line 全集、原生 Type 筛选和分页行为不变；以全文标题顺序计算章节归属，不因当前页或 AG 筛选/排序改变。默认每标题独立成章，首项固定，取消后归属上一勾选标题。文件名复用 Main chapterAssignments/chapterStartFormat 算法及 .cmd.chapter.md 后缀；标题栏起始编号默认 000、保留前导零，当前书籍会话有效，不自动创建文件。
+- 标定为同一 logical_id 内紧邻标题前的 Main HTML 注释格式，ID 为 v2:<logical_id>:<serial>，区分同块多标题；仅在显式勾选变更后写入。当前索引引用与编辑权核对后使用唯一 CM6 replaceMdLines 事务，自动保存、撤销/重做、原逻辑块/PBS/基础表不变，不增加表。标定与标题相邻且同块才生效；首项始终独立。虚拟章节导航、分章范围浏览及实体导出不属于 WP11A，不假冒已实现。
+
 ### 3.2a 注释匹配 View（WP26）
 - WP26A 已通过隔离验收：复用 V1 bf32515 识别与配对算法、双端表格、注号排序、页范围、原生表头筛选及当前修订端点定位。默认全文；无新 SQL 业务表或独立正文，不改变标题 View。详见 WP26A（Git `335fbad`）。
 - WP26B 已通过隔离验收：V1 格式选择与匹配状态下拉，规则和人工决定仅当前会话有效，不写正文或额外表；标准脚注状态按当前正文派生。详见 WP26B（Git `76dcd88`）。WP26C 已通过隔离验收：复用 V1 安全脚注转换计划，经唯一 CM6 replaceMdLines 原生行事务写回，保留真实 LF、原始块、PBS、旧值 CAS、Undo/Redo；同一行多注引合并规划，冲突拒绝并显示失败原因，已保存的标准脚注可重开识别。详见 WP26C（Git `cb7c022`）。V1 独立审阅/规则表不得照搬进 V2；持久化审阅元数据另行确定，不擅自新增实体表或修改原始表。
