@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"2e5707a64bc8430ca67c004c2307e5b6","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"09c717b676d7a313e51cc59a40125b9ce0421ea2","event":"START","utc":"2026-12-07T07:07:15.871371+00:00","wp":"WP08E","goal":"回归PDF.js官方HTTP Range；先隔离使用真实傅科摆和已授权标准206接口，验证随机翻页实际canvas、网络延迟、按需读取，再最小接入V2；保留WP08D映射、V1界面、两表及原件，不重做公共组件；通过才发布","retrospective":false}
