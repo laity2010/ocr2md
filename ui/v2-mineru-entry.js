@@ -582,12 +582,13 @@ function syncLeaseUI(){
   const owns=ownsLease();
   if(previousOwnership&&!owns&&!leaseTransition)setLeaseFeedback(bound,'编辑权连接中断；未保存正文保留，返回源码窗自动尝试恢复。','warning');
   source?.setLocalEditGuard(canLocalEdit);
-  source?.setEditGuard(()=>canWrite()&&source.getWorkspace()===bound);
+  source?.setEditGuard(()=>canLocalEdit()||(!source.getState().ownedLF&&canWrite()&&source.getWorkspace()===bound),
+    run=>autoEdit(run,{guardDoc:true}));
   const selected=directoryField?.value||'';
   const current=!!bound&&selected===bound&&source?.getState().loaded&&source.getWorkspace()===bound;
   editHint.textContent=current
-    ?owns?'当前拥有编辑权，保存后空闲自动释放。'
-      :source.getState().dirty?'未保存正文保留；返回源码窗自动恢复，或导出副本。':'编辑权自动管理；浏览和 PDF 不需要租约。'
+    ?owns?'正在持有短期 SQLite 写入权。'
+      :source.getState().dirty?'未保存正文保留；连接恢复后自动尝试保存，或导出副本。':'CM6 内存可编辑；仅 SQLite 保存需要写入权。'
     :'选择并验证工作目录后自动打开 SQL。';
   editHint.dataset.kind='info';
   if(leaseFeedback?.path===selected&&leaseFeedback.message){
@@ -654,6 +655,14 @@ async function changeEditingRight(requested){
   let acquired=false;
   try{
     if(!requested&&ownsLease()){
+      // An owned-LF draft never needs to freeze the editor or force a write
+      // during release. The idle scheduler owns its next CAS transaction.
+      if(source.getState().ownedLF){
+        await releaseLease();
+        if(source.getState().dirty&&!localDraftConflict&&!saveBlocked&&autoVisible())scheduleStructureSave();
+        setLeaseFeedback(path,source.getState().dirty?'内存草稿保留 · 写入权已释放':'已保存 · 写入权已释放','ok');
+        return 'released';
+      }
       clearTimeout(saveTimer);saveTimer=null;
       if(source.getState().dirty){
         const snapshot=await request('markdown',path,{timeout:45000});
@@ -694,31 +703,31 @@ async function changeEditingRight(requested){
   }finally{leaseTransition=false;syncLeaseUI();}
 }
 const editorIntent=event=>{
-  if(event.target?.closest?.('#workspace #editor, #workspace .ocr-source-pane #v2-source-search'))
+  if(!sourceForNotes()?.getState().ownedLF&&event.target?.closest?.('#workspace #editor, #workspace .ocr-source-pane #v2-source-search'))
     void demandAutoLease();
 };
 document.addEventListener('pointerdown',editorIntent,true);
 document.addEventListener('focusin',editorIntent,true);
 document.addEventListener('keydown',event=>{
-  if(!event.target?.closest?.('#workspace #editor .cm-content'))return;
+  if(sourceForNotes()?.getState().ownedLF||!event.target?.closest?.('#workspace #editor .cm-content'))return;
   if(event.key.length===1&&!event.metaKey&&!event.ctrlKey||['Backspace','Delete','Enter'].includes(event.key)){
     if(!canWrite()){event.preventDefault();report('正在核对编辑权 · 本次输入未执行','warning');}
     void demandAutoLease();
   }
 },true);
 document.addEventListener('beforeinput',event=>{
-  if(!event.target?.closest?.('#workspace #editor .cm-content'))return;
+  if(sourceForNotes()?.getState().ownedLF||!event.target?.closest?.('#workspace #editor .cm-content'))return;
   if(!canWrite()){event.preventDefault();report('正在核对编辑权 · 本次输入未执行','warning');}
   void demandAutoLease();
 },true);
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden){autoEpoch++;scheduleAutoYield(true);}
   else if(localDraftPending&&sourceForNotes()?.getState().dirty)scheduleStructureSave();
-  else if(sourceForNotes()?.getState().dirty||document.activeElement?.closest?.('#workspace #editor'))void demandAutoLease();
+  else if(!sourceForNotes()?.getState().ownedLF&&(sourceForNotes()?.getState().dirty||document.activeElement?.closest?.('#workspace #editor')))void demandAutoLease();
 });
 window.addEventListener('online',()=>{
-  if(localDraftPending&&sourceForNotes()?.getState().dirty)scheduleStructureSave();
-  else if(sourceForNotes()?.getState().dirty)void demandAutoLease();
+  if(localDraftPending&&sourceForNotes()?.getState().dirty){if(!localDraftConflict)saveBlocked=false;scheduleStructureSave();}
+  else if(sourceForNotes()?.getState().dirty&&!sourceForNotes()?.getState().ownedLF)void demandAutoLease();
 });
 window.addEventListener('blur',()=>{autoEpoch++;scheduleAutoYield(true);});
 
@@ -1492,7 +1501,8 @@ async function flushScheduledStructure(){
   const source=sourceForNotes(),path=bound;
   if(!localDraftPending){await flushStructure();return;}
   if(!currentAutoBook(path)||!source.getState().dirty||localDraftConflict||saveBlocked)return;
-  if(rebuilding||pending||saving||leaseTransition){scheduleStructureSave();return;}
+  if(rebuilding||pending||saving||leaseTransition||source.getEditorView().composing){scheduleStructureSave();return;}
+  if(navigator.onLine===false)return;
   if(canWrite()){await flushStructure();return;}
   if(!autoVisible())return;
   const granted=await demandAutoLease();
@@ -1576,7 +1586,11 @@ async function flushStructure({handoff=false}={}){
     report('WP10 SQL 写回失败，CM6 内存已保留：'+error.message+' · 后续编辑/撤销可重试','error');
   }finally{
     saving=false;syncLeaseUI();
-    if(!saveBlocked&&bound===workspace&&source.getState().dirty)scheduleStructureSave();
+    if(bound===workspace){
+      if(!saveBlocked&&source.getState().dirty)scheduleStructureSave();
+      // Release after an acknowledged idle write, not after the next key.
+      if(source.getState().ownedLF&&(!source.getState().dirty||saveBlocked)&&!autoOperations&&!$('#v2-sql-actions-dialog')?.open&&!$('#v2-chapter-actions-dialog')?.open)scheduleAutoYield(true);
+    }
   }
 }
 async function ensureBase(path,{startup=false}={}){
@@ -1759,7 +1773,7 @@ document.addEventListener('v2-cm-session',event=>{
     selectedMedia=null;
     overlayCMStructure();
     if(active&&selectedTable==='logical_block'&&logicalState)renderGrid(logicalState);
-    if(localDraft)localDraftPending=true;
+    if(localDraft||sourceForNotes()?.getState().ownedLF)localDraftPending=true;
     if(!dirty){localDraftPending=false;localDraftConflict=false;}
     if(!localDraftConflict)saveBlocked=false;
     scheduleStructureSave();

@@ -56,7 +56,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert.equal(await first.isChecked(),true);assert.equal(await first.isDisabled(),true);
   // Withhold the real acquire response. A checkbox must modify the
   // same CM6 document and projection synchronously, even with no lease.
-  assert.equal(before.state.readOnly,true);
+  assert.equal(before.state.readOnly,false);
   const acquireRoute='**/api/mineru-base/edit-acquire';
   let grantStarted,unblockGrant;
   const grantWait=new Promise(resolve=>grantStarted=resolve);
@@ -78,7 +78,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    return {text:port.getMarkdown(),state:port.getState(),independent:r.independent,chapterFile:r.chapterFile};
   });
   assert.equal(immediately.text,expected);
-  assert(immediately.state.readOnly&&immediately.state.dirty);
+  assert(!immediately.state.readOnly&&immediately.state.dirty);
   assert.equal(immediately.state.undo,1);
   assert.equal(immediately.independent,false);
   assert.equal(immediately.chapterFile,'000-WP11A-First.cmd.chapter.md');
@@ -90,7 +90,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   const third=grid.getByRole('checkbox',{name:'WP11A Third 章节',exact:true});
   await third.click();
   let during=await snapshot(page);
-  assert(during.state.readOnly&&during.state.dirty);
+  assert(!during.state.readOnly&&during.state.dirty);
   assert.equal(during.state.undo,2);
   assert.deepEqual((await rows(page)).map(r=>r.independent),[true,false,false]);
   await page.locator('#workspace #undo').click();
@@ -101,7 +101,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert.deepEqual((await rows(page)).map(r=>r.independent),[true,true,true]);
   await page.locator('#workspace #redo').click();
   during=await snapshot(page);
-  assert.equal(during.text,expected);assert(during.state.readOnly&&during.state.dirty);
+  assert.equal(during.text,expected);assert(!during.state.readOnly&&during.state.dirty);
   assert.equal(commitCount,0);
   // Verify actual SQLite, not only network observations.
   const sqlText=()=>JSON.parse(execFileSync('python3',['-c',
@@ -135,11 +135,10 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   // Establish a real competing writer while the reader holds its local
   // chapter draft. Keep the reader on the exact persisted baseline until
   // it attempts a save, then verify whole-document divergence protection.
-  const held=(p,value)=>p.waitForFunction(v=>document.querySelector('#workspace #editor').v2SourcePort.getState().readOnly===!v,value,{timeout:30000});
-  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await held(page,false);
+  await page.waitForFunction(()=>!document.querySelector('#workspace #editor').v2SourcePort.getState().dirty);
   await fresh.route('**/api/mineru-base/revision?**',r=>r.abort());
   const remote=expected.replace('# WP11A First','# WP11A Remote');
-  await page.locator('#workspace #editor .cm-content').click({position:{x:20,y:12}});await held(page,true);
+  await page.locator('#workspace #editor .cm-content').click({position:{x:20,y:12}});
   await page.locator('#workspace #editor').evaluate(el=>{
     const port=el.v2SourcePort,view=port.getEditorView();
     const offset=port.getMarkdown().indexOf('WP11A First');
@@ -153,12 +152,12 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
     const p=document.querySelector('#workspace #editor').v2SourcePort;
     el.click();return {text:p.getMarkdown(),state:p.getState()};
   });
-  assert(conflict.state.dirty&&conflict.state.readOnly);
+  assert(conflict.state.dirty&&!conflict.state.readOnly);
   assert.notEqual(conflict.text,expected);
   assert(conflict.text.includes('WP11A First'));
-  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await held(page,false);
+
   await conflictRelease;
-  await held(fresh,false);
+  assert.equal((await snapshot(fresh)).state.readOnly,false);
   assert.equal((await snapshot(fresh)).text,conflict.text);
   assert((await snapshot(fresh)).state.dirty);
   assert.equal(sqlText(),remote);

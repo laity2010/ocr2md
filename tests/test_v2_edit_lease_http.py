@@ -83,7 +83,16 @@ def serve_fixture():
     from threading import Event
     import os
     with tempfile.TemporaryDirectory(prefix='wp09b-browser-') as tmp:
-        folder=Path(tmp).resolve();prepare_owned_book(folder)
+        folder=Path(tmp).resolve()
+        real=os.environ.get('V2_REAL_EDIT_BOOK')
+        if real:
+            import sqlite3
+            from contextlib import closing
+            source=(Path(real)/base.DB_NAME).resolve(strict=True)
+            with closing(sqlite3.connect(source.as_uri()+'?mode=ro',uri=True)) as original, closing(sqlite3.connect(folder/base.DB_NAME)) as copy:
+                original.backup(copy)
+            assert base.existing_markdown(folder)['schema']=='v2-logical-md/v3'
+        else:prepare_owned_book(folder)
         common=Common(folder)
         def fixture_roots(cookie):
             return Common.authorized_roots(common,'fixture' if cookie=='fixture=allowed' else cookie)
@@ -115,7 +124,7 @@ def serve_fixture():
         port=server.server_port
         common.ALLOWED_ORIGINS={f'http://127.0.0.1:{port}',f'http://localhost:{port}'}
         # Isolated fixture auth only: each real browser has an independent cookie.
-        print(json.dumps({'port':port,'folder':str(folder),'pageSizes':base.existing_pdf_map(folder)['pageSizes']}),flush=True)
+        print(json.dumps({'port':port,'folder':str(folder),'pageSizes':[] if real else base.existing_pdf_map(folder)['pageSizes']}),flush=True)
         server.serve_forever()
 
 if __name__=='__main__':

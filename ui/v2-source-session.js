@@ -31,6 +31,7 @@ import './v2-source-session.css';
 export function mountV2Source(host){
   let book='',loaded=false,blocks=[],dirty=false,programmatic=false,ownedLF=false;
   let canEdit=()=>true,canLocalEdit=()=>false,localDraftPermit=false,chapterMarking=false,asyncEditPending=0;
+  let withWrite=run=>run();
   const editCompartment=new Compartment();
   let persistedStructureSignature='',persistedTextSignature='';
   const structureEffect=StateEffect.define();
@@ -213,7 +214,8 @@ export function mountV2Source(host){
       asyncEditPending++;
       void (async()=>{
         try{
-          const path=await uploadPastedImage(workspace,item.getAsFile());
+          const file=item.getAsFile();
+          const path=await withWrite(()=>uploadPastedImage(workspace,file));
           if(!loaded||book!==workspace||view.state.doc!==doc||view.state.field(structureField)!==owner||!view.dom.isConnected)
             throw Error('图片上传期间文档已改变，请重新粘贴');
           const insert='![]('+path+')';
@@ -374,8 +376,8 @@ export function mountV2Source(host){
     documentChanged();refresh();emit('clear');
   };
   // Local semantic actions and native history need no SQL write right.
-  // This permit is synchronous and private: ordinary typing, paste, drag,
-  // upload and other public mutation ports retain their existing lease gate.
+  // The general edit guard now permits owned-LF memory edits; actual media
+  // byte writes use the separate withWrite callback.
   const localDraft=fn=>{
     if(!loaded||!ownedLF||!canLocalEdit()||localDraftPermit)throw Error('当前文档不能进行内存标定');
     localDraftPermit=true;
@@ -661,7 +663,7 @@ export function mountV2Source(host){
       finally{programmatic=false;}
       editor.focus();return true;
     },
-    setEditGuard(fn){canEdit=fn;if(editor.state.readOnly===canEdit())editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});refresh();},
+    setEditGuard(fn,write=run=>run()){canEdit=fn;withWrite=write;if(editor.state.readOnly===canEdit())editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});refresh();},
     load,refreshPersistedSnapshot,clear,locateSourceLine,locateLogicalId,setFocusedId:id=>setFocused(blocks.find(row=>row.logicalId===id)),
     applyDrag,countMultiline,normalizeLines,applyTableRecovery,
     deleteLogicalLine,insertPdfText,getStructureRows:()=>blocks.map(({logicalId,parentId,logicalOrder,p,b,s})=>({
@@ -683,7 +685,7 @@ export function mountV2Source(host){
     getIntervals:()=>blocks.map(({logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,groupEndPad})=>({
       logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,...(ownedLF?{}:{groupEndPad})})),
     getWorkspace:()=>book,
-    getState:()=>({book,loaded,dirty,asyncEditPending,readOnly:!canEdit(),legacyArtificialCount:blocks.filter(r=>isSyntheticId(r.logicalId)).length,blockCount:blocks.length,
+    getState:()=>({book,loaded,dirty,asyncEditPending,readOnly:editor.state.readOnly,legacyArtificialCount:blocks.filter(r=>isSyntheticId(r.logicalId)).length,blockCount:blocks.length,
       undo:undoDepth(editor.state),redo:redoDepth(editor.state),
       ownedLF,separator:ownedLF?'':BLOCK_END,groupEndMinimum:BLOCK_END}),
     undo:onUndo,redo:onRedo,
