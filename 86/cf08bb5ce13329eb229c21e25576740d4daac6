@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"3aecc489924b41a59ffa6d07d30a2463","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"86cf08bb5ce13329eb229c21e25576740d4daac6","event":"START","utc":"2026-12-07T09:32:47.703340+00:00","wp":"WP09D5","goal":"章节导出脱离SQLite正文租约；F02及已保存正文/章节摘要、独立导出目录互斥及原子写入不变；无租约、他端持租约、并发导出与原权限回归，保持UI、命名、媒体、两表及PDF","retrospective":false}
