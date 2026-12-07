@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"24216087176840f6be3f3c495868d15e","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"eb1d9fa33c9ab439aa7ffa2231e02c296d3986e9","event":"START","utc":"2026-12-07T07:30:58.241919+00:00","wp":"WP08F","goal":"隔离结构优化实验：使用QPDF/pikepdf重组页树并保持原PDF与SQL只读；749页内容、坐标、渲染一致；官方1MiB Range首屏<8MiB且模拟150ms延迟可用，随机跳页；未达到不发布，达到后按契约独立集成","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"24216087176840f6be3f3c495868d15e","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"eb1d9fa33c9ab439aa7ffa2231e02c296d3986e9","event":"RUN_START","utc":"2026-12-07T07:31:38.735474+00:00","phase":"wp08f-isolated-optimize","step":"8c74320abd5547ce85463c9e4fe8c459"}
