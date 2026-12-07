@@ -108,14 +108,17 @@ try{
    }))),errors,serverLog.slice(-950));throw e;}
    const source=page.locator('#workspace #editor'),pdfHost=page.locator('#workspace .ocr-preview-pdf-host');
    if(raw||mismatch){
+     await page.waitForFunction(()=>document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState().mappingPhase==='failed',null,{timeout:20000});
      const st=await pdfHost.evaluate(el=>el.v2PDFPort.getState());
      assert.equal(st.pageCount,1);assert.equal(st.mappingReady,false);assert(st.mappingReason);
      assert.equal(await pdfHost.locator('.lab-ocr-pdf-pbs-tag').count(),0);
      assert.equal(await pdfHost.evaluate(el=>el.v2PDFPort.getNativeTextForLogicalId(11)),'');
-     assert.equal(await page.locator('.v2-pdf-mapping-warning').textContent(),'仅原文');
+     assert.equal(await page.getByRole('button',{name:'仅原文 · 重试映射'}).count(),1);
+     assert.equal(await page.locator('.v2-pdf-mapping-warning').getAttribute('title'),'仅原文 · '+st.mappingReason);
      assert.equal(pdfGets,1);assert.equal(mdCommits,0);assert.equal(structurePosts,0);
      console.log('WP08B_RAW_ONLY_PASS',name,raw?'map409':'countMismatch');continue;
    }
+   await page.waitForFunction(()=>document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState().mappingReady,null,{timeout:20000});
    if(multi){
      const st=await pdfHost.evaluate(el=>el.v2PDFPort.getState());
      assert.equal(st.pageCount,602);assert.equal(st.mappingReady,true);

@@ -723,10 +723,13 @@ window.addEventListener('online',()=>{
 window.addEventListener('blur',()=>{autoEpoch++;scheduleAutoYield(true);});
 
 
-async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={},timeout=0}={}){
+async function request(operation,workspace,{method='GET',offset=0,table='mineru_base',payload=null,query={},timeout=0,signal=null}={}){
   const url=API+operation+(method==='GET'?('?'+new URLSearchParams({workspace,offset:String(offset),table,...query})):'');
-  const controller=timeout&&method==='GET'?new AbortController():null;
-  const timer=controller?setTimeout(()=>controller.abort(),timeout):null;
+  const controller=(timeout||signal)&&method==='GET'?new AbortController():null;
+  const abort=()=>controller?.abort();
+  if(signal?.aborted)abort();
+  else if(controller)signal?.addEventListener('abort',abort,{once:true});
+  const timer=controller&&timeout?setTimeout(abort,timeout):null;
   try{
   const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',...(controller?{signal:controller.signal}:{}),
     ...(method==='POST'?{headers:{'Content-Type':'application/json',...(operation==='import'&&!leaseState().held?{}:leaseHeaders(workspace))},
@@ -734,7 +737,7 @@ async function request(operation,workspace,{method='GET',offset=0,table='mineru_
   let result=null;try{result=await response.json();}catch(error){if(error.name==='AbortError')throw error;}
   if(!response.ok){if(['lease_lost','target_changed'].includes(result?.reason))rejectLease(workspace);const error=Error(result?.error||'HTTP '+response.status);error.status=response.status;throw error;}
   return result;
-  }finally{if(timer)clearTimeout(timer);}
+  }finally{if(timer)clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
 async function checkDocumentRevision(){
   const path=bound,source=sourceForNotes(),epoch=versionEpoch,doc=source?.getDoc();
@@ -1646,28 +1649,27 @@ async function ensureBase(path,{startup=false}={}){
     if(pdfPort&&pdfPort.getState().workspace!==path){
       void (async()=>{
         try{
-          let projection=null,reason='';
-          // Retry only transient read transport errors; never retry a failed
-          // authorization, invalid schema or mismatched source as if valid.
-          for(let attempt=0;attempt<3;attempt++){
-            if(persistedDirectory()!==path||sourceForNotes()?.getWorkspace()!==path)return;
-            try{projection=await request('pdf-map',path,{timeout:15000});reason='';break;}
-            catch(error){
-              reason=error.message;
-              if(!(error instanceof TypeError||error.name==='AbortError'||[502,503,504].includes(error.status))||attempt===2)break;
-              await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));
-            }
-          }
-          if(persistedDirectory()!==path)return;
           latexEvidence=[];
-          const loaded=await pdfPort.load(path,projection,reason);
-          if(persistedDirectory()!==path)return;
-          latexEvidence=loaded&&pdfPort.getState().mappingReady?pdfPort.getFormulaBlocks():[];
-          if(bound===path&&['latex','table'].includes(agView)&&logicalState){
-            // Repaint once native PDF is ready. Reuse the same projected
-            // rows if the CM6 revision and OCR evidence did not change.
-            renderGrid(logicalState);
-          }
+          await pdfPort.load(path,null,'',false,{
+            requestMapping:async signal=>{
+              // Independent read; allow a real large-book projection to finish.
+              // At most one retry for transient transport errors; no retry on
+              // source/schema/authorization failures or obsolete workspaces.
+              for(let attempt=0;;attempt++){
+                try{return await request('pdf-map',path,{timeout:60000,signal});}
+                catch(error){
+                  if(signal.aborted||persistedDirectory()!==path||attempt===1||
+                    !(error instanceof TypeError||error.name==='AbortError'||[502,503,504].includes(error.status)))throw error;
+                }
+              }
+            },
+            getCurrentFocus:()=>lastFocus?.logicalId??null,
+            onMappingChanged:()=>{
+              if(persistedDirectory()!==path||pdfPort.getState().workspace!==path)return;
+              latexEvidence=pdfPort.getState().mappingReady?pdfPort.getFormulaBlocks():[];
+              if(bound===path&&['latex','table'].includes(agView)&&logicalState)renderGrid(logicalState);
+            },
+          });
         }catch(error){report('PDF 原文未加载：'+error.message,'warning');}
       })();
     }

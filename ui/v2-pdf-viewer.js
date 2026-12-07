@@ -20,11 +20,29 @@ export function mountV2PDF(host,{toolbar}={}){
   let native=null,projection=null,workspace='',disposed=false,generation=0;
   let ready=false,selectedId=null,lastPdfPage=1,pendingMeasure=null,mappingReason='';
   const checkedPages=new Map();
+  let mappingPhase='idle',mappingController=null,mappingControl=null,retryMapping=null,pendingFocus=null,mappingOptions={};
+  const paintMapping=()=>{
+    mappingControl?.remove();mappingControl=null;
+    if(mappingPhase==='idle'||mappingPhase==='ready')return;
+    const el=document.createElement(mappingPhase==='failed'&&retryMapping?'button':'span');
+    el.className='v2-pdf-mapping-warning';el.style.whiteSpace='nowrap';el.style.flexShrink='0';
+    if(mappingPhase==='loading'){
+      el.textContent='映射加载中…';el.title='PDF 原文可阅读，映射完成后恢复联动';
+      el.setAttribute('role','status');
+    }else{
+      el.textContent=retryMapping?'仅原文 · 重试映射':'仅原文';
+      el.title='仅原文 · '+(mappingReason||'覆盖框映射不可用');
+      if(retryMapping){el.type='button';el.onclick=()=>void retryMapping();}
+    }
+    mappingControl=el;toolbar.append(el);
+  };
   let reparentRepaintTimer=null;
   const source=()=>$('#workspace #editor')?.v2SourcePort;
   const clear=()=>{
     if(reparentRepaintTimer!==null){clearTimeout(reparentRepaintTimer);reparentRepaintTimer=null;}
     ++generation;checkedPages.clear();mappingReason='';
+    mappingController?.abort();mappingController=null;mappingControl=null;
+    mappingPhase='idle';retryMapping=null;pendingFocus=null;mappingOptions={};
     pendingMeasure?.(false);pendingMeasure=null;
     const old=native;native=null;projection=null;workspace='';ready=false;selectedId=null;
     old?.dispose();
@@ -69,13 +87,15 @@ export function mountV2PDF(host,{toolbar}={}){
     return checkedPages.get(page);
   };
   const focusId=(id,reveal=true)=>{
+    if(reveal&&Number.isSafeInteger(Number(id)))pendingFocus=Number(id);
     const row=projection?.byId.get(Number(id));
-    if(!native)return false;
+    if(!native||!ready||mappingPhase!=='ready')return false;
     if(!row){
       if(isSyntheticId(Number(id))){selectedId=null;native.clearFocus();}
       return false;
     }
     selectedId=row.logicalId;
+    if(reveal)pendingFocus=null;
     return native.focusBlock({id:String(id),page:row.physicalPageIndex+1,reveal});
   };
   // V1 exposes a public visual-only API. V2 passes CURRENT CM6 empty IDs,
@@ -135,17 +155,48 @@ export function mountV2PDF(host,{toolbar}={}){
     if(selectedId!==null)focusId(selectedId,false);
     return true;
   };
-  const load=async (path,evidence,reason='',force=false)=>{
+  const failMapping=reason=>{
+    projection=null;checkedPages.clear();mappingReason=String(reason||'覆盖框映射不可用');
+    mappingPhase='failed';native?.setOverlays({level:'off'});paintMapping();
+    notify('仅原文 · '+mappingReason,'warning');
+    mappingOptions.onMappingChanged?.();
+  };
+  const activateMapping=()=>{
+    if(!ready||!projection||!native)return false;
+    if(projection.map.pageCount!==native.getPageCount()){
+      failMapping('原 PDF 实际页数与 MinerU 归档页数不符');return false;
+    }
+    const port=source();
+    if(port?.getState().loaded&&port.getWorkspace()===workspace){
+      try{updateStructure(port.getStructureRows());}
+      catch(error){failMapping(error.message);return false;}
+    }
+    mappingPhase='ready';mappingReason='';paintMapping();
+    native.setOverlays({level:'block',loadPage:async(page,level)=>{
+      const current=projection;
+      if(!await pageMatches(page)||!projection||current.map.pageCount!==projection.map.pageCount)
+        throw Error('第 '+page+' 页来源未核验，禁止覆盖框');
+      return projection.page(page,level);
+    }});
+    syncTextEmpty();
+    const id=pendingFocus??mappingOptions.getCurrentFocus?.();
+    if(Number.isSafeInteger(id))focusId(id,true);
+    notify('V1 原版动态多轨 PBS · '+projection.map.pageCount+' 页 · '+projection.map.mappedCount+' 个逻辑框','ok');
+    mappingOptions.onMappingChanged?.();
+    return true;
+  };
+  const load=async (path,evidence,reason='',force=false,options={})=>{
     if(disposed||!path)return false;
     if(native&&workspace===path&&!force)return ready;
     clear();
     const stamp=generation;
+    mappingOptions=options;
     let data=null;mappingReason=reason;
     if(evidence)try{data=projectV2PDFEvidence(evidence);}catch(error){mappingReason=error.message;}
     const viewer=mountLabOcrPdf({
       surface:host,toolbar,onStatus:notify,pdfUrlPrefix:PDF_URL,prepareLoad:prepareV2PdfLoad,
       onLoadFailure:()=>{if(stamp===generation)ready=false;},
-      onRetry:()=>{if(stamp===generation&&!disposed)void load(path,projection?.map??evidence,mappingReason,true).catch(()=>{});},
+      onRetry:()=>{if(stamp===generation&&!disposed)void load(path,projection?.map??evidence,mappingReason,true,options).catch(()=>{});},
     });
     native=viewer;projection=data;workspace=path;
     // On Frame toolbar zoom changes PDF.js can replace a cached page without
@@ -162,7 +213,7 @@ export function mountV2PDF(host,{toolbar}={}){
       onPageChange:page=>{lastPdfPage=page;},
       onBlockSelect:({blockId})=>{
         const id=Number(blockId);
-        selectedId=id;
+        selectedId=id;pendingFocus=null;
         const row=source()?.getIntervals().find(item=>item.logicalId===id);
         if(row)focusLogical(row,'pdf');
       },
@@ -192,35 +243,41 @@ export function mountV2PDF(host,{toolbar}={}){
         return true;
       },
     });
+    if(typeof options.requestMapping==='function'){
+      retryMapping=async()=>{
+        if(disposed||stamp!==generation||mappingPhase==='loading'&&mappingController)return false;
+        const controller=new AbortController();mappingController=controller;
+        mappingPhase='loading';mappingReason='';paintMapping();
+        try{
+          const map=await options.requestMapping(controller.signal);
+          if(disposed||stamp!==generation||controller.signal.aborted)return false;
+          projection=projectV2PDFEvidence(map);checkedPages.clear();
+          return ready?activateMapping():true;
+        }catch(error){
+          if(!disposed&&stamp===generation&&!controller.signal.aborted)
+            failMapping(error.name==='AbortError'?'PDF 映射读取超时':error.message);
+          return false;
+        }finally{
+          if(mappingController===controller)mappingController=null;
+        }
+      };
+      if(!projection)void retryMapping();
+      else{mappingPhase='loading';paintMapping();}
+    }else if(projection){mappingPhase='loading';paintMapping();}
+    else failMapping(mappingReason);
     if(!await measurable()||disposed||stamp!==generation)return false;
     const url=PDF_URL+new URLSearchParams({workspace:path});
     const result=await viewer.loadPdf(url);
     if(disposed||stamp!==generation)return false;
     ready=Boolean(result);
     if(!ready)return false;
-    if(projection&&projection.map.pageCount!==viewer.getPageCount()){
-      mappingReason='原 PDF 实际页数与 MinerU 归档页数不符';projection=null;
-    }
-    if(projection){
-      viewer.setOverlays({level:'block',loadPage:async(page,level)=>{
-        const current=projection;
-        if(!await pageMatches(page)||!projection||current.map.pageCount!==projection.map.pageCount)
-          throw Error('第 '+page+' 页来源未核验，禁止覆盖框');
-        return projection.page(page,level);
-      }});
-      syncTextEmpty();
-      notify('V1 原版动态多轨 PBS · '+projection.map.pageCount+' 页 · '+projection.map.mappedCount+' 个逻辑框','ok');
-    }else{
-      const message='仅原文 · '+(mappingReason||'覆盖框映射不可用');
-      const warning=document.createElement('span');warning.className='v2-pdf-mapping-warning';warning.textContent='仅原文';warning.title=message;
-      toolbar.append(warning);notify(message,'warning');
-    }
+    if(projection)activateMapping();
     return ready;
   };
   const onFocus=event=>{
     if(event.detail?.origin==='pdf')return;
     const id=event.detail?.logicalId;
-    if(Number.isSafeInteger(id)&&id!==selectedId)focusId(id,true);
+    if(Number.isSafeInteger(id)&&(id!==selectedId||mappingPhase!=='ready'))focusId(id,true);
   };
   const onSession=event=>{
     if(event.detail?.kind==='clear')clear();
@@ -231,11 +288,7 @@ export function mountV2PDF(host,{toolbar}={}){
       catch(error){
         // A changed identity must not reuse unverified geometry. Keep the
         // PDF itself and fail closed on the coverage projection.
-        projection=null;mappingReason=error.message;
-        native?.setOverlays({level:'off'});
-        const warning=document.createElement('span');
-        warning.className='v2-pdf-mapping-warning';warning.textContent='仅原文';warning.title=mappingReason;
-        toolbar.append(warning);notify('仅原文 · '+mappingReason,'warning');
+        failMapping(error.message);
       }
     }
     if(['load','edit','structure','saved'].includes(event.detail?.kind))syncTextEmpty();
@@ -244,7 +297,7 @@ export function mountV2PDF(host,{toolbar}={}){
   document.addEventListener('v2-cm-session',onSession);
   const state=()=>({
     loaded:ready,workspace,pageCount:native?.getPageCount()||projection?.map.pageCount||0,
-    mappingReady:ready&&!!projection,mappingReason,
+    mappingReady:ready&&mappingPhase==='ready'&&!!projection,mappingReason,mappingPhase,
     mappedCount:projection?.map.mappedCount||0,
     selectedId,
     fitPending:!!native&&!ready,

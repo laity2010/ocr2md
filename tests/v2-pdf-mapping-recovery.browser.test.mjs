@@ -1,0 +1,94 @@
+/** WP08D real book: actual HTTP mapping, PDF-first, retry without reload, explicit focus both ways. */
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {chromium,webkit} from 'playwright';
+import {setTimeout as sleep} from 'node:timers/promises';
+const folder=process.env.V2_REAL_BOOK;
+assert(folder,'V2_REAL_BOOK must name a real initialized book (read-only)');
+const proc=spawn('python3',['tests/v2-pdf-mapping-real-server.py',folder],{stdio:['ignore','pipe','inherit']});
+const lines=createInterface({input:proc.stdout});
+try{
+const cfg=await new Promise((resolve,reject)=>{lines.once('line',l=>resolve(JSON.parse(l)));proc.once('exit',c=>reject(Error('fixture exit '+c)));});
+const url='http://127.0.0.1:'+cfg.port+'/labs/lab-ocr-v2/';
+for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter(([n])=>!process.env.V2_TEST_BROWSER||n===process.env.V2_TEST_BROWSER)){
+ const browser=await engine.launch({headless:true});
+ let release;
+ try{
+ const page=await browser.newPage({viewport:{width:1032,height:774},hasTouch:true,...(name==='iPad-WebKit'?{userAgent:'Mozilla/5.0 (iPad; CPU OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1'}:{})});
+ const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.log('PAGEERROR',e.message)});
+ await page.context().addCookies([{name:'fixture',value:'allowed',url}]);
+ await page.addInitScript(folder=>localStorage.setItem('ocr2md.lab-ocr-v2-frame.settings.json.v1',JSON.stringify({settings:{
+ 'globalUi.font.family':{key:'family',category1:'全局 UI',category2:'字体',comment:'Sarasa',value:'Sarasa',range:{kind:'readonly'}},
+ 'globalUi.font.size':{key:'size',category1:'全局 UI',category2:'字体',comment:'字号',value:16,range:{min:8,max:32,step:1}},
+ 'workspace.dataDirectory':{key:'dataDirectory',category1:'工作区',category2:'目录',comment:'资料目录绑定',value:folder,range:{kind:'server-directory'}}
+ }})),cfg.folder);
+ await page.route('https://cdn-mineru.openxlab.org.cn/**',r=>r.abort());
+ let count=0,started=0,pdfHeads=0,mapping=null;
+ const hold=new Promise(r=>release=r);
+ page.on('request',r=>{if(r.method()==='HEAD'&&new URL(r.url()).pathname.endsWith('/pdf'))pdfHeads++;});
+ await page.route('**/api/mineru-base/pdf-map?**',async route=>{
+   count++;
+   if(name==='iPad-WebKit'&&count===1)return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'WP08D fixture mapping failure'})});
+   started=Date.now();
+   const res=await route.fetch({timeout:60000});
+   assert.equal(res.status(),200);
+   mapping=await res.json();
+   console.log('REAL_MAP_HTTP',name,mapping.pageCount,mapping.mappedCount,'ms',Date.now()-started);
+   await hold;
+   await route.fulfill({response:res});
+ });
+ await page.goto(url,{waitUntil:'domcontentloaded',timeout:40000});
+ await page.waitForFunction(()=>document.querySelector('#workspace #editor')?.v2SourcePort?.getState().loaded,null,{timeout:60000});
+ if(!await page.locator('#workspace').isVisible()){
+  await page.locator('#settings-workspace .ocr-source-file-select').evaluate(el=>{el.value='sql:logical_block';el.dispatchEvent(new Event('change',{bubbles:true}));});
+ }
+ await page.locator('#workspace').waitFor({state:'visible'});
+ const pdf=page.locator('#workspace .ocr-preview-pdf-host'), grid=page.locator('#workspace .ocr-outline-grid'), source=page.locator('#workspace #editor');
+ const getPdf=()=>pdf.evaluate(el=>el.v2PDFPort.getState());
+ await page.waitForFunction(()=>document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState().loaded,null,{timeout:80000});
+ assert.equal((await getPdf()).mappingReady,false);
+ const headBefore=pdfHeads;
+ await page.locator('#workspace .ocr-ag-module-select').selectOption('title');
+ await page.getByRole('checkbox',{name:'全部逻辑块'}).check();
+ await grid.locator('.ag-cell[col-id="md_line"]').first().waitFor({state:'visible',timeout:20000});
+ await page.evaluate(()=>{window.__wp08dFocus=[];document.addEventListener('v2-sync-focus',e=>window.__wp08dFocus.push(e.detail));});
+ const cells=grid.locator('.ag-cell[col-id="md_line"]:visible');
+ const visibleCount=await cells.count();assert(visibleCount>0,'visible title cells');
+ console.log('TITLE_CELLS',name,visibleCount);
+ const target=cells.nth(Math.min(3,visibleCount-1));
+ await target.click();
+ await page.waitForFunction(()=>window.__wp08dFocus.some(x=>x.origin==='outline'),null,{timeout:10000});
+ const focus=await page.evaluate(()=>window.__wp08dFocus.filter(x=>x.origin==='outline').at(-1));
+ const id=focus.logicalId;
+ const caretId=()=>source.evaluate(el=>{const p=el.v2SourcePort,v=p.getEditorView(),pos=v.state.selection.main.head;return p.getIntervals().find(r=>r.from<=pos&&pos<r.to)?.logicalId;});
+ assert.equal(await caretId(),id);
+ if(name==='iPad-WebKit'){
+  await page.getByRole('button',{name:'仅原文 · 重试映射'}).click();
+ }else{
+  assert.equal((await getPdf()).mappingPhase,'loading');
+ }
+ for(let i=0;i<240&&!mapping;i++)await sleep(250);
+ assert(mapping,'actual map response missing');
+ if(name==='Chromium')await sleep(Math.max(0,16000-(Date.now()-started)));
+ release();
+ const cover=mapping.covers.find(r=>r.logicalId===id);assert(cover,'selected heading has real geometry');
+ const physical=cover.physicalPageIndex+1;
+ await page.waitForFunction(({id,physical})=>{const s=document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState();return s?.mappingReady&&s.selectedId===id&&s.currentPage===physical;},{id,physical},{timeout:60000});
+ await pdf.locator('.page[data-page-number="'+physical+'"] .lab-ocr-pdf-pbs-tag[data-block-id="'+id+'"]').first().waitFor({state:'visible',timeout:30000});
+ assert.equal(pdfHeads,headBefore,'mapping recovery must not reopen PDF');
+ assert.equal((await getPdf()).mappedCount,mapping.mappedCount);
+ // Switch to logical-block view, then actually click a different native PDF label.
+ await page.locator('#workspace .ocr-ag-module-select').selectOption('frame');
+ const other=await pdf.locator('.page[data-page-number="'+physical+'"] .lab-ocr-pdf-pbs-tag').evaluateAll((els,id)=>els.map(e=>Number(e.dataset.blockId)).find(n=>Number.isSafeInteger(n)&&n!==id),id);
+ assert(other,'real page needs another block');
+ const otherCover=mapping.covers.find(r=>r.logicalId===other);assert(otherCover);
+ await pdf.locator('.page[data-page-number="'+physical+'"] .lab-ocr-pdf-pbs-tag[data-block-id="'+other+'"]').first().click();
+ await page.waitForFunction(other=>window.__wp08dFocus.some(x=>x.origin==='pdf'&&x.logicalId===other),other,{timeout:10000});
+ await page.waitForFunction(pbs=>[...document.querySelectorAll('#workspace .ocr-outline-grid .ag-row.ag-row-selected [col-id="pbs"]')].some(e=>e.textContent.trim()===pbs),otherCover.pbs,{timeout:15000});
+ assert.equal(await caretId(),other);assert.equal((await getPdf()).selectedId,other);
+ assert.equal(count,name==='iPad-WebKit'?2:1);assert.deepEqual(errors,[]);
+ console.log('WP08D_REAL_LINK_PASS',name,JSON.stringify({pages:mapping.pageCount,mapped:mapping.mappedCount,physical,id,other,pdfHeads,requests:count}));
+ }finally{release?.();await browser.close();}
+}
+}finally{proc.kill();lines.close();}
