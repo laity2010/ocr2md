@@ -736,8 +736,9 @@ def open_verified_pdf(folder:Path):
 
 
 def pdf_version(stream):
-    info=os.fstat(stream.fileno())
-    return hashlib.sha256(f'{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}'.encode()).hexdigest()
+    try:return v2_pdf_cache.content_digest(stream)
+    except (OSError,ValueError) as error:
+        raise BaseError(409,'PDF 原件正在变化，请重新打开') from error
 
 
 def serve_verified_pdf(handler,folder,query=None):

@@ -3,7 +3,7 @@
  * Public loader: loadPdf(authorized URL). The view owns PDF.js lifetime.
  */
 import {getDocument,GlobalWorkerOptions} from 'pdfjs-dist/build/pdf.mjs';
-import {EventBus,PDFViewer} from 'pdfjs-dist/web/pdf_viewer.mjs';
+import {EventBus,PDFViewer,RenderingStates} from 'pdfjs-dist/web/pdf_viewer.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
 import {layoutPbsLabels} from './pbs-label-layout.js';
@@ -17,7 +17,7 @@ GlobalWorkerOptions.workerSrc=workerUrl;
 
 const zoomLevels=Object.freeze([25,50,75,100,125,150,200,300,400]);
 
-export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/labs/lab-ocr/api/ocr/pdf?',onLoadFailure=()=>{},onRetry=null}){
+export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/labs/lab-ocr/api/ocr/pdf?',onLoadFailure=()=>{},onRetry=null,onPrepared=()=>{},onVersionConflict=null}){
   if(!surface||!toolbar||surface.querySelector('.lab-ocr-pdf-root'))
     throw Error('PDF 窗口不存在或已经挂载');
   const controls=document.createElement('div');controls.className='lab-ocr-pdf-controls';
@@ -54,7 +54,37 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     maxCanvasPixels:/(iPad|iPhone|iPod)/i.test(navigator.userAgent)?1_500_000:6_000_000,
     textLayerMode:1,annotationMode:0});
   let disposed=false,ready=false,source=null,loading=null,task=null,pdf=null,revision=0;
-  let resolvePaint=null;
+  let resolvePaint=null,conflictSent=false,versionProbeTimer=null,pinnedUrl=null;
+  const conflictError=error=>error?.status===409||/\b(?:response|HTTP)\s*\(?409\b/i.test(String(error?.message??error));
+  function reportConflict(error){
+    if(!onVersionConflict||disposed||!conflictError(error))return false;
+    if(conflictSent)return true;
+    conflictSent=true;
+    const handled=onVersionConflict(error);
+    if(!handled){void showLoadFailure(error,revision);}
+    return true;
+  }
+  function cancelVersionProbe(){clearTimeout(versionProbeTimer);versionProbeTimer=null;}
+  function watchPageVersion(){
+    if(!onVersionConflict||!ready||!pdf||!pinnedUrl)return;
+    cancelVersionProbe();
+    const doc=pdf,page=viewer.currentPageNumber,token=revision;
+    if(viewer.getPageView(page-1)?.renderingState===RenderingStates.FINISHED)return;
+    // The official Viewer may catch getPage rejection internally. Observe
+    // the same public PDFDocumentProxy promise, and probe a stalled page
+    // only, never healthy navigation or individual byte ranges.
+    void doc.getPage(page).catch(error=>{
+      if(!disposed&&doc===pdf&&token===revision)reportConflict(error);
+    });
+    const url=pinnedUrl;
+    versionProbeTimer=setTimeout(async()=>{
+      if(disposed||doc!==pdf||token!==revision||viewer.currentPageNumber!==page)return;
+      try{
+        const response=await fetch(url,{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(10000)});
+        if(!disposed&&doc===pdf&&token===revision&&response.status===409)reportConflict(Error('PDF HTTP 409'));
+      }catch{}
+    },4000);
+  }
   // Public setOverlays({level,loadPage,blockGroups,onBlockSelect}) + focusBlock.
   // The caller owns SQL/JSON; the viewer sees only geometry, public display
   // labels and stable IDs, never a database schema, raw source or disk path.
@@ -776,7 +806,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
       paintPageBoxes(page,result);
       updateExtractButton();
     }).catch(error=>{
-      if(!disposed&&stamp===overlayRevision)emit('覆盖框读取失败：'+error.message,'error');
+      if(!disposed&&stamp===overlayRevision&&!reportConflict(error))emit('覆盖框读取失败：'+error.message,'error');
     }).finally(()=>{if(overlayPending.get(key)===ticket)overlayPending.delete(key);});
   }
   function showOverlayPages(){
@@ -1002,9 +1032,11 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     updatePage();observePages();showOverlayPages();
     notifyPage();
   });
-  bus.on('pagechanging',()=>{updatePage();showOverlayPages();notifyPage();
+  bus.on('pagechanging',()=>{updatePage();showOverlayPages();notifyPage();watchPageVersion();
     if(focusRequest)scheduleFocusReveal();});
   bus.on('pagerendered',event=>{
+    if(event.error&&reportConflict(event.error))return;
+    if(!event.error&&event.pageNumber===viewer.currentPageNumber)cancelVersionProbe();
     // PDF.js may replace a page's content during zoom/re-render. Reattach
     // its cached overlay once, without a database query or a PDF reload.
     const cached=overlayCache.get(overlayLevel+':'+event.pageNumber);
@@ -1062,6 +1094,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     updatePage();
   });
   const destroyDocument=async()=>{
+    cancelVersionProbe();pinnedUrl=null;
     if(resolvePaint){const done=resolvePaint;resolvePaint=null;done(false);}
     const oldTask=task;task=null;
     if(oldTask)await oldTask.destroy();
@@ -1096,7 +1129,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
       throw Error('PDF 必须使用 Lab OCR 已授权读取地址');
     if(url===source&&loading)return loading;
     const token=++revision;
-    source=url;ready=false;readyControls();
+    source=url;ready=false;conflictSent=false;readyControls();
     loading=(async()=>{
       await destroyDocument();
       if(disposed||token!==revision)return false;
@@ -1122,10 +1155,11 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
               (variant==='optimized'&&!/^[a-f0-9]{64}$/.test(cache??'')))throw Error('PDF 准备版本无效');
             const pinned=new URL(url,location.href);pinned.searchParams.set('version',version);
             if(variant==='optimized'){pinned.searchParams.set('cache',cache);chunkSize=524288;}
-            documentUrl=pinned.href;
+            documentUrl=pinned.href;onPrepared(version);
           }
           placeholder.textContent='正在加载 PDF 首页…';
         }
+        pinnedUrl=documentUrl;
         const active=getDocument({url:documentUrl,disableStream:true,disableAutoFetch:true,
           rangeChunkSize:chunkSize,stopAtErrors:true});
         task=active;
@@ -1140,6 +1174,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
         viewer.setDocument(document);
         const painted=await firstPaint;
         if(disposed||token!==revision)return false;
+        if(conflictSent)return false;
         if(!painted)throw Error('PDF 首页绘制失败');
         ready=true;placeholder.hidden=true;
         updatePage();relayout();showOverlayPages();notifyPage();
@@ -1147,6 +1182,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
         return true;
       }catch(error){
         if(disposed||token!==revision)return false;
+        if(reportConflict(error))return false;
         await showLoadFailure(error,token);
         throw error;
       }
@@ -1162,11 +1198,20 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     return [v.width,v.height];
   }
   readyControls();
-  return Object.freeze({loadPdf,getPageCount,getPageGeometry,setOverlays,setFormulaHighlights,setReviewPair,setEmptyMdBlocks,
+  return Object.freeze({loadPdf,getPageCount,getPageGeometry,
+    getViewportState:()=>({page:viewer.currentPageNumber||1,zoom:zoomSelect.value}),
+    restoreViewport({page,zoom}){
+      if(!ready||!pdf)return false;
+      if([...zoomSelect.options].some(o=>o.value===zoom)){
+        zoomSelect.value=zoom;zoomSelect.dispatchEvent(new Event('change'));
+      }
+      viewer.currentPageNumber=Math.max(1,Math.min(pdf.numPages,page||1));
+      updatePage();return true;
+    },setOverlays,setFormulaHighlights,setReviewPair,setEmptyMdBlocks,
     focusBlock,focusFormula,renderFormulaCrop,readNativeTextInBox,clearFocus,invalidateOverlayPage,
     repaintOverlayPage,relayout,dispose(){
     if(disposed)return;
-    disposed=true;revision++;overlayRevision++;overlayCache.clear();resizeObserver.disconnect();
+    disposed=true;cancelVersionProbe();revision++;overlayRevision++;overlayCache.clear();resizeObserver.disconnect();
     if(revealFrame)cancelAnimationFrame(revealFrame);revealFrame=0;focusRequest=null;
     nativePageTexts.clear();nativeBoxTexts.clear();nativeBoxPending.clear();
     formulaCrops.clear();

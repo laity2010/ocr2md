@@ -4,6 +4,7 @@ Preparation pins a source stat version and exact candidate digest; ranges never
 generate, repair, or switch representations.
 """
 import hashlib,json,os,stat,subprocess,sys,tempfile,threading
+from collections import OrderedDict
 from pathlib import Path
 
 MIN_BYTES=8*1024*1024
@@ -11,6 +12,26 @@ MAX_BYTES=512*1024*1024
 MAX_CACHE=4*1024**3
 _LOCK=threading.RLock()
 REV="wp08g-qpdf16-v1"
+# Stat is only a memo invalidation hint, never a public content identity.
+_DIGEST_LOCK=threading.Lock()
+_DIGESTS=OrderedDict()
+def content_digest(stream):
+    with _DIGEST_LOCK:
+        for _ in range(2):
+            stamp=tuple(identity(stream))
+            if stamp in _DIGESTS:
+                _DIGESTS.move_to_end(stamp)
+                return _DIGESTS[stamp]
+            offset=stream.tell()
+            try:
+                stream.seek(0)
+                digest=hashlib.file_digest(stream,"sha256").hexdigest()
+            finally:stream.seek(offset)
+            if stamp!=tuple(identity(stream)):continue
+            _DIGESTS[stamp]=digest
+            if len(_DIGESTS)>128:_DIGESTS.popitem(last=False)
+            return digest
+    raise ValueError("PDF changed while hashing")
 
 def identity(stream):
     i=os.fstat(stream.fileno())
@@ -46,13 +67,41 @@ def record(root,version):
 
 def open_cached(original,version,cache):
     root=root_dir()
+    if content_digest(original)!=version:raise ValueError("stale PDF source")
     r=record(root,version)
-    if r["cache"]!=cache or r["original"]!=identity(original):raise ValueError("stale PDF cache")
-    f=safe_open(root/(r["source"]+"-"+cache+".pdf"))
-    if identity(f)!=r["artifact"] or f.read(5)!=b"%PDF-":
-        f.close();raise ValueError("changed PDF cache")
-    f.seek(0)
-    return f
+    if r["cache"]!=cache or r["source"]!=version:raise ValueError("stale PDF cache")
+    f=safe_open(root/(version+"-"+cache+".pdf"))
+    try:
+        if f.read(5)!=b"%PDF-" or content_digest(f)!=cache:
+            raise ValueError("changed PDF cache")
+        f.seek(0)
+        return f
+    except BaseException:
+        f.close()
+        raise
+
+def write_record(root,version,r):
+    with tempfile.TemporaryDirectory(prefix=".record-",dir=root) as temp:
+        tmp=Path(temp)/"record.json"
+        tmp.write_text(json.dumps(r));tmp.chmod(0o600)
+        os.replace(tmp,root/(version+".json"))
+
+def reuse_legacy(root,version,original):
+    # WP08G records were keyed by stat. Rebind only verified source and
+    # artifact content, regardless of the old metadata. No file rewrite.
+    for path in root.glob("*.json"):
+        if path.stem==version:continue
+        try:
+            r=record(root,path.stem)
+            if r["source"]!=version:continue
+            with safe_open(root/(version+"-"+r["cache"]+".pdf")) as f:
+                if f.read(5)!=b"%PDF-" or content_digest(f)!=r["cache"]:continue
+                r["artifact"]=identity(f)
+            r["original"]=identity(original)
+            write_record(root,version,r)
+            return r["cache"]
+        except (OSError,ValueError,KeyError):continue
+    return None
 
 def prepare(original,size,version):
     if not MIN_BYTES<=size<=MAX_BYTES:return None,"size"
@@ -64,6 +113,8 @@ def prepare(original,size,version):
                 with open_cached(original,version,r["cache"]):pass
                 return r["cache"],"hit"
             except (OSError,ValueError,KeyError):pass
+            old=reuse_legacy(root,version,original)
+            if old:return old,"migrated"
             py=worker_python()
             if not py.is_file():return None,"optimizer-unavailable"
             if sum(p.stat().st_size for p in root.glob("*.pdf") if p.is_file())+size>MAX_CACHE:return None,"cache-limit"
@@ -76,21 +127,23 @@ def prepare(original,size,version):
                     while (chunk:=original.read(1024*1024)):
                         h.update(chunk);out.write(chunk)
                 original.seek(0)
-                if identity(original)!=source_id:raise ValueError("source changed")
+                if h.hexdigest()!=version or content_digest(original)!=version:raise ValueError("source changed")
                 result=subprocess.run([str(py),str(Path(__file__).with_name("v2_pdf_optimize_worker.py")),str(src),str(dst)],capture_output=True,text=True,timeout=40,check=True)
                 if not json.loads(result.stdout).get("optimized"):return None,"not-eligible"
-                if identity(original)!=source_id:raise ValueError("source changed")
+                if h.hexdigest()!=version or content_digest(original)!=version:raise ValueError("source changed")
                 with dst.open("rb") as f:cache=hashlib.file_digest(f,"sha256").hexdigest()
                 source=h.hexdigest()
                 artifact=root/(source+"-"+cache+".pdf")
                 if dst.stat().st_size>MAX_BYTES or sum(p.stat().st_size for p in root.glob("*.pdf") if p.is_file())+dst.stat().st_size>MAX_CACHE:return None,"cache-limit"
-                if not artifact.exists():
+                try:
+                    with safe_open(artifact) as f:valid=content_digest(f)==cache
+                except (OSError,ValueError):valid=False
+                if not valid:
                     dst.chmod(0o600);os.replace(dst,artifact)
                 with safe_open(artifact) as f:
-                    if hashlib.file_digest(f,"sha256").hexdigest()!=cache:raise ValueError("cache digest mismatch")
+                    if content_digest(f)!=cache:raise ValueError("cache digest mismatch")
                     r={"revision":REV,"source":source,"cache":cache,"original":source_id,"artifact":identity(f)}
-                tmp=Path(temp)/"record.json";tmp.write_text(json.dumps(r));tmp.chmod(0o600)
-                os.replace(tmp,root/(version+".json"))
+                write_record(root,version,r)
                 return cache,"created"
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):return None,"optimizer-failed"
     finally:original.seek(0)

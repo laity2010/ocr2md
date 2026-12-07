@@ -1,5 +1,5 @@
 """WP08G actual HTTP cache tests, only an isolated copy of the original."""
-import hashlib,os,shutil,sys,tempfile,threading,time,unittest
+import hashlib,os,shutil,sys,tempfile,threading,time,unittest,json
 from pathlib import Path
 from http.client import HTTPConnection
 from concurrent.futures import ThreadPoolExecutor
@@ -39,6 +39,7 @@ class CacheTests(unittest.TestCase):
                     print("WP08G_COLD_CONCURRENT_MS",round((time.monotonic()-t)*1000),flush=True)
                     _,h,_=replies[0];version=h["X-OCR2MD-PDF-Version"];key=h["X-OCR2MD-PDF-Cache-Key"]
                     self.assertEqual(replies[1][1]["X-OCR2MD-PDF-Cache-Key"],key)
+                    self.assertEqual(version,before)
                     artifact=next(cache.glob("*.pdf"));self.assertEqual(len(list(cache.glob("*.pdf"))),1)
                     self.assertTrue(artifact.name.startswith(before+"-"))
                     with artifact.open("rb") as f:self.assertEqual(hashlib.file_digest(f,"sha256").hexdigest(),key)
@@ -55,11 +56,46 @@ class CacheTests(unittest.TestCase):
                     self.assertEqual(req("GET","&cache="+key,"bytes=0-7")[0],409)
                     self.assertEqual(req("GET","&version="+version+"&cache="+"0"*64,"bytes=0-7")[0],409)
                     self.assertEqual(req("GET",extra,"bytes=-0")[0],416)
+                    # Metadata-only changes on original AND artifact do not
+                    # invalidate the pinned content version. Change ctime via chmod.
+                    old_stat=original.stat()
+                    original.chmod(0o600)
+                    if old_stat.st_mode==original.stat().st_mode:original.chmod(0o400)
+                    self.assertNotEqual(old_stat.st_ctime_ns,original.stat().st_ctime_ns)
+                    self.assertEqual(old_stat.st_mtime_ns,original.stat().st_mtime_ns)
+                    os.utime(artifact,None)
+                    self.assertEqual(req("GET",extra,"bytes=0-65535")[2],body)
+                    self.assertEqual(req()[1]["X-OCR2MD-PDF-Cache-Status"],"hit")
+                    # Migrate legacy stat-key record after a cold process/memo.
+                    legacy=cache/("a"*64+".json")
+                    (cache/(version+".json")).rename(legacy)
+                    v.v2_pdf_cache._DIGESTS.clear()
+                    code,h,_=req()
+                    self.assertEqual((code,h["X-OCR2MD-PDF-Cache-Status"],h["X-OCR2MD-PDF-Cache-Key"]),(200,"migrated",key))
+                    self.assertEqual(len(list(cache.glob("*.pdf"))),1)
+                    with patch.object(v.v2_pdf_cache.hashlib,"file_digest",wraps=hashlib.file_digest) as digest:
+                        for _ in range(8):self.assertEqual(req("GET",extra,"bytes=0-7")[0],206)
+                        self.assertEqual(digest.call_count,0)
+                    # Corrupt artifact; never serve its bytes. Reprepare repairs
+                    # or generates an independently verified artifact.
                     with artifact.open("ab") as f:f.write(b"corrupt")
                     self.assertEqual(req("GET",extra,"bytes=0-7")[0],409)
-                    original.touch()
-                    self.assertEqual(req("GET",extra,"bytes=0-7")[0],409)
+                    code,h,_=req()
+                    self.assertEqual((code,h["X-OCR2MD-PDF-Variant"],h["X-OCR2MD-PDF-Version"]),(200,"optimized",version))
+                    new_key=h["X-OCR2MD-PDF-Cache-Key"]
+                    self.assertEqual(req("GET","&version="+version+"&cache="+new_key,"bytes=0-7")[0],206)
+                    original.chmod(0o600)
                     with original.open("rb") as f:self.assertEqual(hashlib.file_digest(f,"sha256").hexdigest(),before)
+                    # Same size and mtime, changed content: must still reject.
+                    stamp=original.stat()
+                    with original.open("r+b") as f:
+                        f.seek(20);data=f.read(1);f.seek(20);f.write(bytes([data[0]^1]))
+                    os.utime(original,ns=(stamp.st_atime_ns,stamp.st_mtime_ns))
+                    self.assertEqual(original.stat().st_size,stamp.st_size)
+                    self.assertEqual(original.stat().st_mtime_ns,stamp.st_mtime_ns)
+                    self.assertEqual(req("GET","&version="+version+"&cache="+new_key,"bytes=0-7")[0],409)
+                    self.assertEqual(req("GET","&version="+version,"bytes=0-7")[0],409)
+                    print("WP08H_METADATA_MIGRATION_REPAIR_CONTENT_PASS",flush=True)
                     original.write_bytes(b"%PDF-1.4\n%%EOF\n")
                     code,h,_=req();self.assertEqual((code,h["X-OCR2MD-PDF-Variant"]),(200,"original"))
                     self.assertNotIn("X-OCR2MD-PDF-Cache-Key",h)
