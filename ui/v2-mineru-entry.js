@@ -114,15 +114,12 @@ function openChapterActions(){
     button.disabled=true;close.disabled=true;dialog.setAttribute('aria-busy','true');
     status.textContent='正在核对保存状态并导出…';
     try{
-      const result=await autoEdit(async()=>{
-        if(source.getDoc()!==doc||source.getMdLineIndex()!==initial||source.getState().dirty||chapterStart!==start||saving||rebuilding)
-          throw Error('正文或章节定界已变化，请重新打开导出');
-        const [sourceSha256,boundariesSha256]=await Promise.all([chapterDigest(markdown),chapterDigest(JSON.stringify(boundaries))]);
-        if(source.getDoc()!==doc||source.getState().dirty||chapterStart!==start)
-          throw Error('正文或章节定界已变化，请重新打开导出');
-        return request('chapter-export',path,{method:'POST',
-          payload:{workspace:path,confirm:'export-v2-chapters',start,sourceSha256,boundariesSha256}});
-      },{guardDoc:true});
+      const [sourceSha256,boundariesSha256]=await Promise.all([chapterDigest(markdown),chapterDigest(JSON.stringify(boundaries))]);
+      if(!currentAutoBook(path)||source!==sourceForNotes()||source.getDoc()!==doc||
+         source.getMdLineIndex()!==initial||source.getState().dirty||chapterStart!==start||saving||pending||rebuilding)
+        throw Error('正文或章节定界已变化，请重新打开导出');
+      const result=await request('chapter-export',path,{method:'POST',
+        payload:{workspace:path,confirm:'export-v2-chapters',start,sourceSha256,boundariesSha256}});
       if(!result?.exported||result.chapterCount!==boundaries.length||!Array.isArray(result.files)||
          result.files.some((file,i)=>file!==boundaries[i]?.[1]))
         throw Error('导出回执不完整，请核对输出目录');
@@ -741,7 +738,7 @@ async function request(operation,workspace,{method='GET',offset=0,table='mineru_
   const timer=controller&&timeout?setTimeout(abort,timeout):null;
   try{
   const response=await fetch(url,{method,credentials:'same-origin',cache:'no-store',...(controller?{signal:controller.signal}:{}),
-    ...(method==='POST'?{headers:{'Content-Type':'application/json',...(operation==='import'&&!leaseState().held?{}:leaseHeaders(workspace))},
+    ...(method==='POST'?{headers:{'Content-Type':'application/json',...(operation==='chapter-export'||operation==='import'&&!leaseState().held?{}:leaseHeaders(workspace))},
       body:JSON.stringify(payload??{workspace,confirm:'import-mineru-base'})}:{})});
   let result=null;try{result=await response.json();}catch(error){if(error.name==='AbortError')throw error;}
   if(!response.ok){if(['lease_lost','target_changed'].includes(result?.reason))rejectLease(workspace);const error=Error(result?.error||'HTTP '+response.status);error.status=response.status;throw error;}

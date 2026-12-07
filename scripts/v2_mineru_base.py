@@ -1098,9 +1098,12 @@ def dispatch(operation,method,folder,payload,query,common):
         return media_dispatch(operation,method,folder,payload,query,common)
     if operation=='chapter-export':
         if method!='POST':raise BaseError(405,'章节导出仅可 POST')
-        from v2_chapter_export import export
+        from v2_chapter_export import export, export_guard, ExportBusy
         common.probe(folder)
-        try:return export(folder,existing_markdown(folder),payload)
+        try:
+            with export_guard(folder):
+                return export(folder,existing_markdown(folder),payload)
+        except ExportBusy as error:raise BaseError(409,str(error)) from error
         except ValueError as error:raise BaseError(422,str(error)[:300]) from error
     if operation=='logical-rebuild':
         if method!='POST':raise BaseError(405,'逻辑表重建只能 POST')
@@ -1201,6 +1204,10 @@ def lease_dispatch(handler,operation,folder,payload,query,common):
                 raise BaseError(422,'缺少明确导入确认')
             common.probe(folder)
             return new_book(folder,overwrite=False,owned=True)
+        # Export writes only its own generated files, not the document DB.
+        # F02 cookie, origin and workspace are still checked by handle.
+        if operation=='chapter-export':
+            return dispatch(operation,'POST',folder,payload,query,common)
         with leases.write_guard(folder,DB_NAME,session,token):
             return dispatch(operation,'POST',folder,payload,query,common)
     except LeaseError as error:

@@ -3,6 +3,8 @@ The source and boundary digest must agree with the clean CM6 snapshot.
 No SQL or original media writes, no network downloads, no unmanaged overwrite.
 """
 from datetime import datetime, timezone
+from contextlib import contextmanager
+import fcntl
 import hashlib
 import json
 import os
@@ -156,6 +158,21 @@ def prior_manifest(destination):
         for f in files:actual.add((Path(folder)/f).relative_to(destination).as_posix())
     if actual!=expected:raise ValueError('已有章节目录含清单外文件，拒绝覆盖')
     return m
+
+class ExportBusy(Exception):
+    pass
+
+@contextmanager
+def export_guard(folder):
+    # Lock the stable book directory inode, independent of the replaced
+    # chapters directory and of the SQLite lease. No persistent lock file.
+    fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY|getattr(os,'O_NOFOLLOW',0))
+    try:
+        try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ExportBusy('当前书籍正在导出章节，请稍后重试') from error
+        yield
+    finally:os.close(fd)
 
 def export(folder,snapshot,payload):
     folder=Path(folder)

@@ -1,7 +1,11 @@
 """WP11D real V2 HTTP export from read-only SQL snapshot, isolated files only."""
 import hashlib,json,sqlite3,subprocess,tempfile,unittest
 from pathlib import Path
-from test_v2_edit_lease_http import call,prepare_owned_book,base,PNG
+from test_v2_edit_lease_http import call,prepare_owned_book,base,PNG,B,WAN
+from threading import Event
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
+import v2_chapter_export as chapters
 from v2_chapter_export import rewrite,inventory,sha,SCHEMA
 from contextlib import closing
 
@@ -44,12 +48,13 @@ class TestChapterExport(unittest.TestCase):
         code,lease=call(self.folder,'edit-acquire');self.assertEqual(code,200)
         self.token=lease['token']
     def run_export(self,**kw):
-        return call(self.folder,'chapter-export',token=self.token,payload={**self.request,**kw})
+        return call(self.folder,'chapter-export',session=B,origin=WAN,payload={**self.request,**kw})
     def test_export_roundtrip(self):
         f=self.folder;dest=f/'chapters'
-        self.assertEqual(call(f,'chapter-export',payload=self.request)[0],409)
         self.assertEqual(call(f,'chapter-export',method='GET')[0],405)
-        self.assertEqual(call(f,'chapter-export',token=self.token,payload=self.request,cookie='bad')[0],403)
+        self.assertEqual(call(f,'chapter-export',payload=self.request,cookie='bad')[0],403)
+        self.assertEqual(call(f,'chapter-export',payload=self.request,origin='https://other.test')[0],403)
+        self.assertEqual(call(f,'chapter-export',payload={**self.request,'workspace':str(f/'outside')})[0],403)
         self.assertEqual(self.run_export(sourceSha256='0'*64)[0],422)
         self.assertEqual(self.run_export(boundariesSha256='0'*64)[0],422)
         self.assertFalse(dest.exists())
@@ -79,6 +84,31 @@ class TestChapterExport(unittest.TestCase):
         code,r=self.run_export();self.assertEqual(code,422,r)
         self.assertEqual((dest/res['files'][0]).read_text(),'manual edit')
         self.assertEqual((f/base.DB_NAME).read_bytes(),self.before)
+    def test_without_lease_and_independent_concurrency(self):
+        f=self.folder
+        # Another session retains its lease while this export runs.
+        entered=Event();resume=Event()
+        real_plan=chapters.plan
+        def slow_plan(*args):
+            entered.set()
+            if not resume.wait(15):raise AssertionError('test gate timed out')
+            return real_plan(*args)
+        with patch.object(chapters,'plan',slow_plan),ThreadPoolExecutor(max_workers=2) as pool:
+            first=pool.submit(self.run_export)
+            try:
+                self.assertTrue(entered.wait(10))
+                code,body=self.run_export()
+                self.assertEqual(code,409,body)
+                self.assertIn('正在导出章节',body['error'])
+                self.assertEqual(call(f,'md-commit',session=B)[0],409)
+                self.assertEqual(call(f,'edit-renew',token=self.token)[0],200)
+            finally:resume.set()
+            self.assertEqual(first.result(timeout=20)[0],200)
+        self.assertEqual(call(f,'edit-release',token=self.token)[0],200)
+        self.assertEqual(self.run_export()[0],200)
+        self.assertEqual((f/base.DB_NAME).read_bytes(),self.before)
+        self.assertFalse(list(f.glob('.v2-chapters-stage-*')))
+        self.assertFalse(list(f.glob('.v2-chapters-previous-*')))
     def test_missing_media_and_unmanaged_directory(self):
         f=self.folder;dest=f/'chapters'
         (f/'media'/CACHED).unlink()

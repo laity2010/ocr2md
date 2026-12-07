@@ -61,11 +61,22 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   const rows=()=>grid.evaluate(el=>el.v2BaseGridPort.getDisplayedRows().filter(r=>r.title?.startsWith('WP11D ')).map(r=>({title:r.title,chapterFile:r.chapterFile})));
   await page.waitForFunction(()=>document.querySelector('#workspace .ocr-outline-grid')?.v2BaseGridPort?.getDisplayedRows().some(r=>r.title==='WP11D First'));
   await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>{el.scrollLeft=680;});
+  const released=page.waitForResponse(r=>r.url().endsWith('/edit-release')&&r.ok(),{timeout:45000});
   await grid.getByRole('checkbox',{name:'WP11D Second 章节',exact:true}).click();
   await page.waitForFunction(()=>{
     const p=document.querySelector('#workspace #editor').v2SourcePort;
     return !p.getState().dirty&&p.getMarkdown().includes('independent="0"');
   },null,{timeout:30000});
+  await released;
+  const origin='http://localhost:'+cfg.port;
+  const api=origin+'/labs/lab-ocr-v2/api/mineru-base/';
+  const holder=await browser.newContext();
+  const headers={'Origin':origin,'Cookie':'fixture=allowed','X-OCR2MD-Edit-Session':'chapter_export_other_session_1234'};
+  const grant=await holder.request.post(api+'edit-acquire',{headers,data:{workspace:cfg.folder}});
+  assert.equal(grant.status(),200,await grant.text());
+  const token=(await grant.json()).token;
+  const leases=[];
+  page.on('request',r=>{if(/\/edit-(acquire|renew|release)$/.test(r.url()))leases.push(r.url());});
   const numbering=page.getByRole('textbox',{name:'章节文件起始编号'});
   await numbering.fill('007');await numbering.press('Enter');
   const expected=(await rows()).map(r=>r.chapterFile);
@@ -90,6 +101,14 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   const response=await result;
   const body=await response.json();
   assert.equal(response.status(),200,JSON.stringify(body));
+  assert.equal(response.request().headers()['x-ocr2md-edit-token'],undefined);
+  assert.deepEqual(leases,[]);
+  const renew=await holder.request.post(api+'edit-renew',{headers:{...headers,'X-OCR2MD-Edit-Token':token},data:{workspace:cfg.folder}});
+  assert.equal(renew.status(),200,await renew.text());
+  assert.equal((await renew.json()).held,true);
+  const release=await holder.request.post(api+'edit-release',{headers:{...headers,'X-OCR2MD-Edit-Token':token},data:{workspace:cfg.folder}});
+  assert.equal(release.status(),200);
+  await holder.close();
   assert.equal(body.mediaCount,3);
   await dialog.getByText(/已导出 .* 个章节文件，复制 3 个媒体文件/).waitFor();
   const dest=join(cfg.folder,'chapters');
