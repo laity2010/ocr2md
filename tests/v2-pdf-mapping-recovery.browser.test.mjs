@@ -24,9 +24,9 @@ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter
  'workspace.dataDirectory':{key:'dataDirectory',category1:'工作区',category2:'目录',comment:'资料目录绑定',value:folder,range:{kind:'server-directory'}}
  }})),cfg.folder);
  await page.route('https://cdn-mineru.openxlab.org.cn/**',r=>r.abort());
- let count=0,started=0,pdfHeads=0,mapping=null;
+ let count=0,started=0,pdfOpens=0,mapping=null;
  const hold=new Promise(r=>release=r);
- page.on('request',r=>{if(r.method()==='HEAD'&&new URL(r.url()).pathname.endsWith('/pdf'))pdfHeads++;});
+ page.on('request',r=>{if(new URL(r.url()).pathname.endsWith('/pdf')){assert(!new URL(r.url()).searchParams.has('batch'));if(r.method()==='GET'&&!r.headers()['range'])pdfOpens++;}});
  await page.route('**/api/mineru-base/pdf-map?**',async route=>{
    count++;
    if(name==='iPad-WebKit'&&count===1)return route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'WP08D fixture mapping failure'})});
@@ -48,7 +48,7 @@ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter
  const getPdf=()=>pdf.evaluate(el=>el.v2PDFPort.getState());
  await page.waitForFunction(()=>document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState().loaded,null,{timeout:80000});
  assert.equal((await getPdf()).mappingReady,false);
- const headBefore=pdfHeads;
+ const headBefore=pdfOpens;assert.equal(headBefore,1);
  await page.locator('#workspace .ocr-ag-module-select').selectOption('title');
  await page.getByRole('checkbox',{name:'全部逻辑块'}).check();
  await grid.locator('.ag-cell[col-id="md_line"]').first().waitFor({state:'visible',timeout:20000});
@@ -76,7 +76,7 @@ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter
  const physical=cover.physicalPageIndex+1;
  await page.waitForFunction(({id,physical})=>{const s=document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState();return s?.mappingReady&&s.selectedId===id&&s.currentPage===physical;},{id,physical},{timeout:60000});
  await pdf.locator('.page[data-page-number="'+physical+'"] .lab-ocr-pdf-pbs-tag[data-block-id="'+id+'"]').first().waitFor({state:'visible',timeout:30000});
- assert.equal(pdfHeads,headBefore,'mapping recovery must not reopen PDF');
+ assert.equal(pdfOpens,headBefore,'mapping recovery must not reopen PDF');
  assert.equal((await getPdf()).mappedCount,mapping.mappedCount);
  // Switch to logical-block view, then actually click a different native PDF label.
  await page.locator('#workspace .ocr-ag-module-select').selectOption('frame');
@@ -87,8 +87,24 @@ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter
  await page.waitForFunction(other=>window.__wp08dFocus.some(x=>x.origin==='pdf'&&x.logicalId===other),other,{timeout:10000});
  await page.waitForFunction(pbs=>[...document.querySelectorAll('#workspace .ocr-outline-grid .ag-row.ag-row-selected [col-id="pbs"]')].some(e=>e.textContent.trim()===pbs),otherCover.pbs,{timeout:15000});
  assert.equal(await caretId(),other);assert.equal((await getPdf()).selectedId,other);
+ // A tag or page geometry is not evidence of actual PDF rendering.
+ const field=page.locator('.lab-ocr-pdf-page');
+ for(const n of [85,375,749,11,300,85]){
+  const t=Date.now();
+  await field.fill(String(n));await field.press('Enter');await field.blur();
+  await page.waitForFunction(n=>{
+   const p=document.querySelector('.page[data-page-number="'+n+'"]'),c=p?.querySelector('.canvasWrapper canvas');
+   if(!c||c.hidden||!c.width||!c.height||p.classList.contains('loading')||p.classList.contains('loadingIcon'))return false;
+   const d=c.getContext('2d')?.getImageData(0,0,c.width,c.height).data;
+   if(!d)return false;
+   let ink=0;for(let i=0;i<d.length;i+=64)if(d[i+3]&&Math.min(d[i],d[i+1],d[i+2])<220)ink++;
+   return ink>20&&document.querySelector('.lab-ocr-pdf-page')?.value===String(n);
+  },n,{timeout:45000});
+  console.log('WP08E_NATIVE_PAINT',name,n,Date.now()-t);
+ }
+ assert.equal(pdfOpens,headBefore,'random navigation must not reopen document');
  assert.equal(count,name==='iPad-WebKit'?2:1);assert.deepEqual(errors,[]);
- console.log('WP08D_REAL_LINK_PASS',name,JSON.stringify({pages:mapping.pageCount,mapped:mapping.mappedCount,physical,id,other,pdfHeads,requests:count}));
+ console.log('WP08D_REAL_LINK_PASS',name,JSON.stringify({pages:mapping.pageCount,mapped:mapping.mappedCount,physical,id,other,pdfOpens,requests:count}));
  }finally{release?.();await browser.close();}
 }
 }finally{proc.kill();lines.close();}

@@ -143,8 +143,9 @@ try{
      await pageInput.fill('1');await pageInput.dispatchEvent('change');
      await page.waitForFunction(()=>document.querySelector('.lab-ocr-pdf-page')?.value==='1');
      const stats=await (await fetch(new URL('/fixture-stats',url))).json();
-     const ranges=stats.filter(x=>x.status===206||x.status===200&&x.batch);
+     const ranges=stats.filter(x=>x.status===206&&x.range);
      assert(ranges.length>=2,JSON.stringify(stats));
+     assert(stats.every(x=>!x.batch),'native range only');
      const bytes=stats.reduce((sum,r)=>sum+r.bytes,0);
      assert(bytes<8*1024*1024,'downloaded too much before rendering: '+bytes);
      console.log('WP08A_LARGE_PDF_RANGE_PASS',name,JSON.stringify({ranges:ranges.length,bytes,fileBytes:80*1024*1024}));

@@ -115,22 +115,8 @@ class RangeTests(unittest.TestCase):
                 self.assertEqual((code,h['Content-Length'],h['Accept-Ranges'],body),(200,str(size),'bytes',b''))
                 version=h['X-OCR2MD-PDF-Version']
                 self.assertRegex(version,r'^[a-f0-9]{64}$')
-                batch='&version='+version+'&batch=0-8,'+str(size-32)+'-'+str(size)
-                code,h,body=req(extra=batch)
-                with path.open('rb') as f:
-                    first=f.read(8);f.seek(size-32);last=f.read(32)
-                self.assertEqual((code,body,h['X-OCR2MD-PDF-Version'],h['X-OCR2MD-PDF-Ranges']),(200,first+last,version,'2'))
-                self.assertEqual(req(extra=batch,cookie='')[0],403)
-                self.assertEqual(req(extra=batch,workspace='/outside')[0],403)
-                self.assertEqual(req('HEAD',extra=batch)[0],405)
-                self.assertEqual(req(extra=batch,range_='bytes=0-7')[0],405)
-                self.assertEqual(req(extra=batch.replace(version,'0'*64))[0],409)
-                for bad in ('0-0','0-9,8-10','8-10,0-8',f'{size}-{size+1}'):
-                    self.assertEqual(req(extra='&version='+version+'&batch='+bad)[0],416)
-                self.assertEqual(req(extra='&version='+version+'&batch=0-1048577')[0],413)
-                self.assertEqual(req(extra='&version='+version+'&batch='+','.join(f'{i}-{i+1}' for i in range(97)))[0],422)
-                self.assertEqual(req(extra='&version='+version+'&batch=invalid')[0],422)
-
+                self.assertEqual(req(extra='&batch=0-8')[0],410)
+                self.assertEqual(req(extra='&batch=0-8',cookie='')[0],403)
                 code,h,body=req(range_='bytes=0-65535')
                 self.assertEqual((code,h['Content-Range'],len(body)),(206,f'bytes 0-65535/{size}',65536))
                 self.assertTrue(body.startswith(b'%PDF-'))

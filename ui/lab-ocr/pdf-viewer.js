@@ -2,7 +2,7 @@
  * Consumes opaque caller-provided block IDs, PBS display labels and geometry.
  * Public loader: loadPdf(authorized URL). The view owns PDF.js lifetime.
  */
-import {getDocument,GlobalWorkerOptions,PDFDataRangeTransport} from 'pdfjs-dist/build/pdf.mjs';
+import {getDocument,GlobalWorkerOptions} from 'pdfjs-dist/build/pdf.mjs';
 import {EventBus,PDFViewer} from 'pdfjs-dist/web/pdf_viewer.mjs';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import 'pdfjs-dist/web/pdf_viewer.css';
@@ -17,7 +17,7 @@ GlobalWorkerOptions.workerSrc=workerUrl;
 
 const zoomLevels=Object.freeze([25,50,75,100,125,150,200,300,400]);
 
-export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/labs/lab-ocr/api/ocr/pdf?',prepareLoad=null,onLoadFailure=()=>{},onRetry=null}){
+export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/labs/lab-ocr/api/ocr/pdf?',onLoadFailure=()=>{},onRetry=null}){
   if(!surface||!toolbar||surface.querySelector('.lab-ocr-pdf-root'))
     throw Error('PDF 窗口不存在或已经挂载');
   const controls=document.createElement('div');controls.className='lab-ocr-pdf-controls';
@@ -54,7 +54,7 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     maxCanvasPixels:/(iPad|iPhone|iPod)/i.test(navigator.userAgent)?1_500_000:6_000_000,
     textLayerMode:1,annotationMode:0});
   let disposed=false,ready=false,source=null,loading=null,task=null,pdf=null,revision=0;
-  let resolvePaint=null,loadController=null;
+  let resolvePaint=null;
   // Public setOverlays({level,loadPage,blockGroups,onBlockSelect}) + focusBlock.
   // The caller owns SQL/JSON; the viewer sees only geometry, public display
   // labels and stable IDs, never a database schema, raw source or disk path.
@@ -1063,7 +1063,6 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
   });
   const destroyDocument=async()=>{
     if(resolvePaint){const done=resolvePaint;resolvePaint=null;done(false);}
-    loadController?.abort();loadController=null;
     const oldTask=task;task=null;
     if(oldTask)await oldTask.destroy();
     pdf=null;ready=false;overlayRevision++;overlayCache.clear();overlayPending.clear();
@@ -1102,40 +1101,27 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
       await destroyDocument();
       if(disposed||token!==revision)return false;
       if(!url){placeholder.hidden=false;return false;}
-      placeholder.textContent='正在预热 PDF 首页…';placeholder.hidden=false;
+      placeholder.textContent='正在加载 PDF 首页…';placeholder.hidden=false;
       emit('开始加载书籍 PDF');
       try{
-        // Keep the existing first-paint lifecycle and PDF.js Viewer.
-        // Stop whole-file prefetch; the authorized V2 endpoint serves ranges.
-        const controller=new AbortController();loadController=controller;
-        let rejectRange;
-        const rangeFailure=new Promise((_,reject)=>{rejectRange=reject;});
-        let firstReady=false;
-        const fail=error=>{
-          if(disposed||token!==revision||controller.signal.aborted)return;
-          rejectRange(error);
-          if(firstReady)void showLoadFailure(error,token);
-        };
-        rangeFailure.catch(()=>{});
-        const opts=prepareLoad?await prepareLoad(url,{
-          RangeTransport:PDFDataRangeTransport,signal:controller.signal,onFailure:fail,
-          onProgress:({loaded,total,requests})=>{
-            if(disposed||token!==revision||ready)return;
-            placeholder.textContent='正在预热 PDF 首页… 已读取 '+(loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MiB · '+requests+' 批';
-          }
-        }):{url,disableRange:false,disableStream:true,disableAutoFetch:true,rangeChunkSize:262144,stopAtErrors:true};
-        if(disposed||token!==revision||controller.signal.aborted)return false;
-        const active=getDocument(opts);
+        // PDF.js owns HTTP streaming/range requests, cancellation and byte cache.
+        // V2 uses only public options; do not prefetch unused bytes.
+        const active=getDocument({url,disableStream:true,disableAutoFetch:true,
+          rangeChunkSize:isV2?1048576:262144,stopAtErrors:true});
         task=active;
-        const document=await Promise.race([active.promise,rangeFailure]);
+        active.onProgress=({loaded,total})=>{
+          if(disposed||token!==revision||ready)return;
+          placeholder.textContent='正在加载 PDF 首页… 已读取 '+(loaded/1048576).toFixed(1)+' / '+(total/1048576).toFixed(1)+' MiB';
+        };
+        const document=await active.promise;
         if(disposed||token!==revision)return false;
         pdf=document;
         const firstPaint=new Promise(resolve=>{resolvePaint=resolve;});
         viewer.setDocument(document);
-        const painted=await Promise.race([firstPaint,rangeFailure]);
+        const painted=await firstPaint;
         if(disposed||token!==revision)return false;
         if(!painted)throw Error('PDF 首页绘制失败');
-        ready=true;firstReady=true;placeholder.hidden=true;
+        ready=true;placeholder.hidden=true;
         updatePage();relayout();showOverlayPages();notifyPage();
         emit(`已就绪 · ${document.numPages} 页，首页已绘制`,'ok');
         return true;
@@ -1167,7 +1153,6 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
     if(resizeFrame)cancelAnimationFrame(resizeFrame);
     cssObserver.disconnect();clearOverlayNodes();
     pageObserver.disconnect();
-    loadController?.abort();loadController=null;
     const oldTask=task;task=null;
     if(resolvePaint){const finish=resolvePaint;resolvePaint=null;finish(false);}
     void oldTask?.destroy().catch(()=>{});

@@ -734,61 +734,14 @@ def open_verified_pdf(folder:Path):
     finally:os.close(fd)
 
 
-# WP08C: one verified file identity per PDF.js transport, no derivative PDF,
-# no write lease. Batch GET uses a private concatenated-range protocol, not
-# an ambiguous HTTP multipart Range. Strict bounded work per request.
-PDF_BATCH_MAX_RANGES=96
-PDF_BATCH_MAX_BYTES=1024*1024
-
 def pdf_version(stream):
     info=os.fstat(stream.fileno())
     return hashlib.sha256(f'{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}'.encode()).hexdigest()
 
-def serve_verified_pdf_batch(handler,folder,query):
-    if handler.command!='GET' or handler.headers.get('Range'):
-        raise BaseError(405,'PDF 批量范围仅支持无 Range 头的 GET')
-    specs=query.get('batch',[])
-    versions=query.get('version',[])
-    if len(specs)!=1 or len(versions)!=1 or not re.fullmatch(r'[0-9a-f]{64}',versions[0]):
-        raise BaseError(422,'PDF 批量范围参数无效')
-    parts=specs[0].split(',')
-    if not 1<=len(parts)<=PDF_BATCH_MAX_RANGES:
-        raise BaseError(422,'PDF 批量范围数量超限')
-    pdf,size=open_verified_pdf(folder)
-    with pdf:
-        version=pdf_version(pdf)
-        if version!=versions[0]:raise BaseError(409,'PDF 原件已变化，请重新加载')
-        spans=[];total=0;previous=-1
-        for part in parts:
-            match=re.fullmatch(r'(\d{1,16})-(\d{1,16})',part)
-            if not match:raise BaseError(422,'PDF 批量范围格式无效')
-            begin,end=map(int,match.groups()) # half-open
-            if not 0<=begin<end<=size or begin<previous:
-                raise BaseError(416,'PDF 批量范围越界或重叠')
-            previous=end;total+=end-begin
-            if total>PDF_BATCH_MAX_BYTES:raise BaseError(413,'PDF 批量范围字节超限')
-            spans.append((begin,end))
-        chunks=[]
-        for begin,end in spans:
-            pdf.seek(begin);chunk=pdf.read(end-begin)
-            if len(chunk)!=end-begin:raise BaseError(409,'PDF 原件读取不完整，请重新加载')
-            chunks.append(chunk)
-        if pdf_version(pdf)!=version:raise BaseError(409,'PDF 原件已变化，请重新加载')
-        handler.send_response(200)
-        handler.send_header('Content-Type','application/octet-stream')
-        handler.send_header('Cache-Control','no-store, max-age=0')
-        handler.send_header('Content-Length',str(total))
-        handler.send_header('X-OCR2MD-PDF-Version',version)
-        handler.send_header('X-OCR2MD-PDF-Ranges',str(len(spans)))
-        handler.send_header('X-Content-Type-Options','nosniff')
-        handler.end_headers()
-        try:
-            for chunk in chunks:handler.wfile.write(chunk)
-        except OSError:handler.close_connection=True
 
 def serve_verified_pdf(handler,folder,query=None):
     """Main get_pdf transfer loop, adapted to the existing V2 F02 file gate."""
-    if query and 'batch' in query:return serve_verified_pdf_batch(handler,folder,query)
+    if query and 'batch' in query:raise BaseError(410,'旧版 PDF 批量协议已停用，请刷新页面')
     pdf,size=open_verified_pdf(folder)
     with pdf:
         header=handler.headers.get('Range')

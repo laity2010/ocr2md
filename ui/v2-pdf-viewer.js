@@ -3,7 +3,6 @@
  * by mountLabOcrPdf()/layoutPbsLabels from copied V1 files.
  */
 import {mountLabOcrPdf} from './lab-ocr/pdf-viewer.js';
-import {prepareV2PdfLoad} from './v2-pdf-range-transport.js';
 import {projectV2PDFEvidence,emptyLogicalIds} from './v2-pdf-evidence-adapter.js';
 import {focusLogical} from './v2-pane-focus.js';
 import {isSyntheticId} from './v2-legacy-block-id.js';
@@ -194,7 +193,7 @@ export function mountV2PDF(host,{toolbar}={}){
     let data=null;mappingReason=reason;
     if(evidence)try{data=projectV2PDFEvidence(evidence);}catch(error){mappingReason=error.message;}
     const viewer=mountLabOcrPdf({
-      surface:host,toolbar,onStatus:notify,pdfUrlPrefix:PDF_URL,prepareLoad:prepareV2PdfLoad,
+      surface:host,toolbar,onStatus:notify,pdfUrlPrefix:PDF_URL,
       onLoadFailure:()=>{if(stamp===generation)ready=false;},
       onRetry:()=>{if(stamp===generation&&!disposed)void load(path,projection?.map??evidence,mappingReason,true,options).catch(()=>{});},
     });
