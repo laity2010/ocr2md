@@ -25,6 +25,8 @@ base.CARD='''      <article id="lab-ocr-v2"><div class="kind">15 · OCR V2 · MD
 # v2_mineru_base module can still serve the old 120-row SQL logical projection.
 V2_BACKEND_FILES=(
     'scripts/v2_mineru_base.py',
+    'scripts/v2_pdf_cache.py',
+    'scripts/v2_pdf_optimize_worker.py',
     'scripts/v2_chapter_export.py',
     'scripts/v2_chapter_export_plan.mjs',
     'ui/v2-chapter-boundary.js',

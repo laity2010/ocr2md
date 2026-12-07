@@ -1106,8 +1106,28 @@ export function mountLabOcrPdf({surface,toolbar,onStatus=()=>{},pdfUrlPrefix='/l
       try{
         // PDF.js owns HTTP streaming/range requests, cancellation and byte cache.
         // V2 uses only public options; do not prefetch unused bytes.
-        const active=getDocument({url,disableStream:true,disableAutoFetch:true,
-          rangeChunkSize:isV2?1048576:262144,stopAtErrors:true});
+        let documentUrl=url,chunkSize=isV2?1048576:262144;
+        if(isV2){
+          placeholder.textContent='正在准备 PDF 优化副本…';
+          const prepared=new URL(url,location.href);prepared.searchParams.set('prepare','1');
+          const response=await fetch(prepared,{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(60000)});
+          if(!response.ok)throw Error('PDF 准备失败 · HTTP '+response.status);
+          if(disposed||token!==revision)return false;
+          const variant=response.headers.get('X-OCR2MD-PDF-Variant');
+          if(variant){
+            const version=response.headers.get('X-OCR2MD-PDF-Version');
+            const cache=response.headers.get('X-OCR2MD-PDF-Cache-Key');
+            if(!/^[a-f0-9]{64}$/.test(version??'')||
+              !['original','optimized'].includes(variant)||
+              (variant==='optimized'&&!/^[a-f0-9]{64}$/.test(cache??'')))throw Error('PDF 准备版本无效');
+            const pinned=new URL(url,location.href);pinned.searchParams.set('version',version);
+            if(variant==='optimized'){pinned.searchParams.set('cache',cache);chunkSize=524288;}
+            documentUrl=pinned.href;
+          }
+          placeholder.textContent='正在加载 PDF 首页…';
+        }
+        const active=getDocument({url:documentUrl,disableStream:true,disableAutoFetch:true,
+          rangeChunkSize:chunkSize,stopAtErrors:true});
         task=active;
         active.onProgress=({loaded,total})=>{
           if(disposed||token!==revision||ready)return;

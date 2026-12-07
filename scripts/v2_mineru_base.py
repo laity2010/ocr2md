@@ -21,6 +21,7 @@ from v2_table_recovery import table_overrides
 from v2_markdown_roundtrip import from_sql_rows, to_markdown, from_markdown, preview_owned_migration, mdline_type_rows, mdline_attributes_digest, OWNED_FORMAT, FORMAT
 from v2_pdf_projection import project_pdf, PDFProjectionError
 from v2_pbs import initial_pbs, validate_pbs
+import v2_pdf_cache
 
 DB_NAME='ocr2md.v2.sqlite'
 # Explicit database header marker, not an extra table or inferred state.
@@ -744,6 +745,45 @@ def serve_verified_pdf(handler,folder,query=None):
     if query and 'batch' in query:raise BaseError(410,'旧版 PDF 批量协议已停用，请刷新页面')
     pdf,size=open_verified_pdf(folder)
     with pdf:
+        version=pdf_version(pdf)
+        query=query or {}
+        if 'prepare' in query:
+            if handler.command!='HEAD' or query.get('prepare')!=['1'] or 'version' in query or 'cache' in query:
+                raise BaseError(422,'PDF 准备请求无效')
+            cache,reason=v2_pdf_cache.prepare(pdf,size,version)
+            if pdf_version(pdf)!=version:raise BaseError(409,'PDF 原件已变化，请重新打开')
+            variant='original'
+            if cache:
+                try:
+                    with v2_pdf_cache.open_cached(pdf,version,cache) as optimized:
+                        size=os.fstat(optimized.fileno()).st_size
+                    variant='optimized'
+                except (OSError,ValueError,KeyError):cache=None;reason='cache-invalid'
+            handler.send_response(200)
+            handler.send_header('Content-Type','application/pdf')
+            handler.send_header('Content-Length',str(size))
+            handler.send_header('Cache-Control','no-store')
+            handler.send_header('Accept-Ranges','bytes')
+            handler.send_header('X-OCR2MD-PDF-Version',version)
+            handler.send_header('X-OCR2MD-PDF-Variant',variant)
+            handler.send_header('X-OCR2MD-PDF-Cache-Status',reason)
+            if cache:handler.send_header('X-OCR2MD-PDF-Cache-Key',cache)
+            handler.end_headers()
+            return
+        if 'version' in query and query['version']!=[version]:
+            raise BaseError(409,'PDF 原件已变化，请重新打开')
+        cache=query.get('cache')
+        if cache:
+            if query.get('version')!=[version] or len(cache)!=1 or not v2_pdf_cache.key_ok(cache[0]):
+                raise BaseError(409,'PDF 优化版本不匹配')
+            try:optimized=v2_pdf_cache.open_cached(pdf,version,cache[0])
+            except (OSError,ValueError,KeyError):raise BaseError(409,'PDF 优化缓存已变化，请重新打开')
+            with optimized:
+                return serve_pdf_bytes(handler,optimized,os.fstat(optimized.fileno()).st_size,version)
+        return serve_pdf_bytes(handler,pdf,size,version)
+
+
+def serve_pdf_bytes(handler,pdf,size,version):
         header=handler.headers.get('Range')
         start,end=0,size-1
         if header is not None:
@@ -766,7 +806,7 @@ def serve_verified_pdf(handler,folder,query=None):
         handler.send_header('Content-Type','application/pdf')
         handler.send_header('Cache-Control','no-store, max-age=0')
         handler.send_header('Accept-Ranges','bytes')
-        handler.send_header('X-OCR2MD-PDF-Version',pdf_version(pdf))
+        handler.send_header('X-OCR2MD-PDF-Version',version)
         handler.send_header('Content-Length',str(count))
         handler.send_header('X-Content-Type-Options','nosniff')
         if header is not None:

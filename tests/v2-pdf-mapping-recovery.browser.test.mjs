@@ -12,6 +12,8 @@ try{
 const cfg=await new Promise((resolve,reject)=>{lines.once('line',l=>resolve(JSON.parse(l)));proc.once('exit',c=>reject(Error('fixture exit '+c)));});
 const url='http://127.0.0.1:'+cfg.port+'/labs/lab-ocr-v2/';
 for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter(([n])=>!process.env.V2_TEST_BROWSER||n===process.env.V2_TEST_BROWSER)){
+ const stats=async()=>await (await fetch(new URL('/fixture-pdf-stats',url))).json();
+ const previous=(await stats()).length;
  const browser=await engine.launch({headless:true});
  let release;
  try{
@@ -49,6 +51,17 @@ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter
  await page.waitForFunction(()=>document.querySelector('#workspace .ocr-preview-pdf-host')?.v2PDFPort?.getState().loaded,null,{timeout:80000});
  assert.equal((await getPdf()).mappingReady,false);
  const headBefore=pdfOpens;assert.equal(headBefore,1);
+ if(process.env.V2_EXPECT_OPTIMIZED){
+  const rows=(await stats()).slice(previous);
+  const head=rows.find(x=>x.method==='HEAD'&&x.query.prepare);
+  assert.equal(head?.headers['x-ocr2md-pdf-variant'],'optimized');
+  assert.equal(head.headers['x-ocr2md-pdf-cache-status'],name==='Chromium'?'created':'hit');
+  const key=head.headers['x-ocr2md-pdf-cache-key'],version=head.headers['x-ocr2md-pdf-version'];
+  assert(rows.filter(x=>x.method==='GET').every(x=>x.query.cache?.[0]===key&&x.query.version?.[0]===version));
+  const bytes=rows.reduce((n,r)=>n+r.bytes,0);
+  console.log('WP08G_FIRST_PAINT',name,JSON.stringify({bytes,prepareMs:head.ms,cacheStatus:head.headers['x-ocr2md-pdf-cache-status'],ranges:rows.filter(r=>r.status===206).length}));
+  assert(bytes<8*1024*1024,'first paint exceeded 8MiB: '+bytes);
+ }
  await page.locator('#workspace .ocr-ag-module-select').selectOption('title');
  await page.getByRole('checkbox',{name:'全部逻辑块'}).check();
  await grid.locator('.ag-cell[col-id="md_line"]').first().waitFor({state:'visible',timeout:20000});
@@ -103,6 +116,13 @@ for(const [name,engine] of [['Chromium',chromium],['iPad-WebKit',webkit]].filter
   console.log('WP08E_NATIVE_PAINT',name,n,Date.now()-t);
  }
  assert.equal(pdfOpens,headBefore,'random navigation must not reopen document');
+ if(process.env.V2_EXPECT_OPTIMIZED){
+  const rows=(await stats()).slice(previous);
+  const head=rows.find(x=>x.method==='HEAD'&&x.query.prepare);
+  assert(rows.filter(x=>x.method==='GET').every(x=>x.query.cache?.[0]===head.headers['x-ocr2md-pdf-cache-key']&&x.query.version?.[0]===head.headers['x-ocr2md-pdf-version']));
+  assert(rows.filter(x=>x.status===206).length>0);
+  console.log('WP08G_PINNED_NATIVE_RANGE_PASS',name,rows.filter(x=>x.status===206).length);
+ }
  assert.equal(count,name==='iPad-WebKit'?2:1);assert.deepEqual(errors,[]);
  console.log('WP08D_REAL_LINK_PASS',name,JSON.stringify({pages:mapping.pageCount,mapped:mapping.mappedCount,physical,id,other,pdfOpens,requests:count}));
  }finally{release?.();await browser.close();}
