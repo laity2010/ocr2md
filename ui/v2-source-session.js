@@ -19,7 +19,7 @@ import {moveLogicalBlocks} from './v2-structure-move.js';
 import {isSyntheticId} from './v2-legacy-block-id.js';
 import {createMdLineIndex} from './v2-md-line-index.js';
 import {planMdLineEdit} from './v2-md-line-edit.js';
-import {planChapterBoundary} from './v2-chapter-boundary.js';
+import {chapterStateExtension,migrateChapterSnapshot,snapshotChapterRows,stateToRows,toggleChapter} from './v2-chapter-state.js';
 import {captureLineSelection,quoteLineChanges} from './v2-line-quote.js';
 import {singleLineMD} from './v2-single-line.js';
 import {uploadPastedImage} from './v2-media-paste.js';
@@ -45,10 +45,12 @@ export function mountV2Source(host){
       return change?change.value:value;
     },
   });
+  const chapter=chapterStateExtension({structureField,isOwned:()=>ownedLF,isMove:tr=>tr.effects.some(e=>e.is(dragEffect))});
+  let persistedRows=[];
   const signature=rows=>JSON.stringify(rows.map(r=>[
     r.logicalId,r.logicalOrder,r.parentId,r.p,r.b,r.s]));
-  const textSignature=rows=>JSON.stringify(rows.map(r=>[r.logicalId,r.markdownText]));
-  const actualText=()=>logicalTextRows(editor.state.doc.toString(),blocks);
+  const textSignature=rows=>JSON.stringify(rows.map(r=>[r.logicalId,r.markdownText,r.chapterState??'[]']));
+  const actualText=()=>stateToRows(logicalTextRows(editor.state.doc.toString(),blocks),editor.state.field(chapter.field));
   const refreshDirty=()=>{dirty=signature(blocks)!==persistedStructureSignature||
     textSignature(actualText())!==persistedTextSignature;};
   const focusEffect=StateEffect.define();
@@ -241,7 +243,7 @@ export function mountV2Source(host){
     EditorView.contentAttributes.of({spellcheck:'false'}),
     markdown({base:markdownLanguage}),obsidianMarkdown,
     syntaxHighlighting(oneDarkHighlightStyle,{fallback:true}),
-    obsidianSourceSyntax,obsidianHeadingMarkers,focusField,structureField,latexField,breakField,
+    obsidianSourceSyntax,obsidianHeadingMarkers,focusField,structureField,...chapter.extensions,latexField,breakField,
     invertedEffects.of(tr=>[
       ...(tr.effects.some(e=>e.is(structureEffect))?
         [structureEffect.of(tr.startState.field(structureField))]:[]),
@@ -320,6 +322,8 @@ export function mountV2Source(host){
         // carry dragEffect in their inverse CM6 transaction.
         const dragging=update.transactions.some(tr=>tr.effects.some(e=>e.is(dragEffect)));
         emit(dragging?'structure':'edit');
+      }else if(loaded&&update.transactions.some(tr=>tr.effects.some(e=>e.is(chapter.effect)))){
+        refreshDirty();refresh();emit('chapter');
       }else if(update.transactions.length&&loaded){refresh();}
       if(loaded&&!programmatic&&(update.selectionSet||update.docChanged)){
         const pos=update.state.selection.main.head;
@@ -338,15 +342,18 @@ export function mountV2Source(host){
   ];
   editor=new EditorView({state:EditorState.create({doc:'',extensions}),parent:host});
   const installSnapshot=(snapshot,workspace,created,anchor=0)=>{
-    const next=EditorState.create({doc:created.source,selection:{anchor},extensions});
+    const migration=snapshot.schema==='v2-logical-md/v3'?migrateChapterSnapshot(created,snapshot):null;
+    persistedRows=migration?.raw??logicalTextRows(created.source,created.blocks);
+    if(migration)created=migration.created;
+    const next=EditorState.create({doc:created.source,selection:{anchor:Math.min(anchor,created.source.length)},extensions});
     loaded=false; // state replacement is not a user edit/history step
     ownedLF=snapshot.schema==='v2-logical-md/v3';
     editor.setState(next);
-    editor.dispatch({effects:structureEffect.of(created.blocks),
+    editor.dispatch({effects:[structureEffect.of(created.blocks),chapter.effect.of(migration?.state??[])],
       annotations:Transaction.addToHistory.of(false)});
     book=workspace;blocks=created.blocks;persistedStructureSignature=signature(blocks);
-    persistedTextSignature=textSignature(logicalTextRows(created.source,blocks));
-    loaded=true;dirty=false;selectedId=null;selectedLine=null;editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});documentChanged();refresh();emit('load');
+    persistedTextSignature=textSignature(persistedRows);
+    loaded=true;refreshDirty();selectedId=null;selectedLine=null;editor.dispatch({effects:editCompartment.reconfigure(EditorState.readOnly.of(!canEdit())),annotations:Transaction.addToHistory.of(false)});documentChanged();refresh();emit('load');
     return true;
   };
   const load=(snapshot,workspace)=>{
@@ -359,7 +366,7 @@ export function mountV2Source(host){
   const refreshPersistedSnapshot=(snapshot,workspace)=>{
     if(!loaded||book!==workspace||dirty)throw Error('同文档正文未处于可安全同步的干净状态');
     const created=composeBlockSource(snapshot);
-    const rows=logicalTextRows(created.source,created.blocks);
+    const rows=snapshotChapterRows(logicalTextRows(created.source,created.blocks),snapshot);
     const identity=rs=>JSON.stringify(rs.map(r=>[r.logicalId,r.baseBlockId,r.blockType]));
     if(ownedLF===(snapshot.schema==='v2-logical-md/v3')&&signature(created.blocks)===signature(blocks)&&
        textSignature(rows)===textSignature(actualText())&&identity(created.blocks)===identity(blocks))return false;
@@ -371,7 +378,7 @@ export function mountV2Source(host){
   };
   const clear=()=>{
     if(!loaded&&!book)return;
-    loaded=false;ownedLF=false;book='';blocks=[];persistedStructureSignature='';persistedTextSignature='';dirty=false;selectedId=null;
+    loaded=false;ownedLF=false;book='';blocks=[];persistedRows=[];persistedStructureSignature='';persistedTextSignature='';dirty=false;selectedId=null;
     editor.setState(EditorState.create({doc:'',extensions}));
     documentChanged();refresh();emit('clear');
   };
@@ -625,11 +632,11 @@ export function mountV2Source(host){
     applyChapterBoundary(index,ref,checked){
       return localDraft(()=>{
         if(index!==getMdLineIndex())throw Error('章节标题已变化，请重新选择');
-        const updates=planChapterBoundary(index,ref,checked);
-        if(!updates.length)return 0;
-        chapterMarking=true;
-        try{return replaceMdLines(updates,{allowMultiline:true});}
-        finally{chapterMarking=false;}
+        const old=editor.state.field(chapter.field),next=toggleChapter(index,old,ref,checked);
+        if(next===old)return 0;
+        editor.dispatch({effects:chapter.effect.of(next),annotations:[Transaction.userEvent.of('input.chapter'),isolateHistory.of('full')]});
+        if(editor.state.field(chapter.field)!==next)throw Error('章节事务未提交');
+        return 1;
       });
     },
     setLocalEditGuard(fn){canLocalEdit=fn;refresh();},
@@ -675,13 +682,13 @@ export function mountV2Source(host){
     },
     markTextPersisted:rows=>{
       if(!loaded)return;
-      persistedTextSignature=textSignature(rows);
+      persistedRows=rows;persistedTextSignature=textSignature(rows);
       refreshDirty();refresh();emit('saved');
     },
     getEditorView:()=>editor,getDoc:()=>editor.state.doc,getMdLineIndex,
     getLineAtOffset:pos=>editor.state.doc.lineAt(Math.min(Math.max(pos,0),editor.state.doc.length)).number,
     getMarkdown:()=>editor.state.doc.toString(),
-    getBlocks:()=>logicalTextRows(editor.state.doc.toString(),blocks),
+    getBlocks:actualText,getPersistedBlocks:()=>persistedRows,getChapterState:()=>editor.state.field(chapter.field),
     getIntervals:()=>blocks.map(({logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,groupEndPad})=>({
       logicalId,baseBlockId,logicalOrder,blockType,p,b,s,from,to,...(ownedLF?{}:{groupEndPad})})),
     getWorkspace:()=>book,

@@ -33,7 +33,7 @@ def seed(folder):
     return base.existing_markdown(folder)
 
 def payload(snapshot,start='007'):
-    request={'snapshot':{k:snapshot[k] for k in ('schema','markdown','segments')},'start':start}
+    request={'snapshot':{k:snapshot[k] for k in ('schema','markdown','segments','chapterStateSchema','chapterStates') if k in snapshot},'start':start}
     plan=json.loads(subprocess.run(['node','scripts/v2_chapter_export_plan.mjs'],
         input=json.dumps(request,ensure_ascii=False),text=True,capture_output=True,check=True).stdout)
     return {'confirm':'export-v2-chapters','start':start,'sourceSha256':snapshot['sha256'],

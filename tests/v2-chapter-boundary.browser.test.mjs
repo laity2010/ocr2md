@@ -11,7 +11,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
  let browser;
  try{
   const cfg=await new Promise((resolve,reject)=>{lines.once('line',line=>{try{resolve(JSON.parse(line));}catch(e){reject(e);}});proc.once('exit',code=>reject(Error('fixture exit '+code)));});
-  execFileSync('python3',['-c',[
+  if(!process.env.V2_TEST_MIGRATION)execFileSync('python3',['-c',[
    'import sqlite3,sys',
    'from pathlib import Path',
    'p=Path(sys.argv[1])/"ocr2md.v2.sqlite"',
@@ -40,7 +40,20 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
    return page;
   }
   const snapshot=page=>page.locator('#workspace #editor').evaluate(el=>({text:el.v2SourcePort.getMarkdown(),structure:el.v2SourcePort.getStructureRows(),state:el.v2SourcePort.getState()}));
+  const migration=process.env.V2_TEST_MIGRATION?JSON.parse(execFileSync('python3',['tests/test_v2_chapter_state.py','--inspect',cfg.folder],{encoding:'utf8'})):null;
   const page=await boot('127.0.0.1'),before=await snapshot(page);
+  if(migration){
+   assert(migration.removed>0);
+   await page.waitForFunction(()=>{const p=document.querySelector('#workspace #editor')?.v2SourcePort;return p?.getState().loaded&&!p.getState().dirty&&p.getChapterState().length>0;},null,{timeout:90000});
+   const after=JSON.parse(execFileSync('python3',['tests/test_v2_chapter_state.py','--inspect',cfg.folder],{encoding:'utf8'}));
+   assert.equal(after.removed,0);assert.equal(after.chapterDigest,migration.chapterDigest);assert.equal(after.sourceDigest,migration.sourceDigest);
+   assert.equal(after.states,migration.states);assert.equal(after.chapters,migration.chapters);
+   const fresh=await boot('localhost');
+   assert.equal((await snapshot(fresh)).text,(await snapshot(page)).text);
+   assert.deepEqual(await fresh.locator('#workspace #editor').evaluate(el=>el.v2SourcePort.getChapterState()),await page.locator('#workspace #editor').evaluate(el=>el.v2SourcePort.getChapterState()));
+   console.log('WP11E_REAL_BROWSER_MIGRATION_PASS',name,JSON.stringify(migration));
+   continue;
+  }
 
   const grid=page.locator('#workspace .ocr-outline-grid');
   const rows=async p=>p.locator('#workspace .ocr-outline-grid').evaluate(el=>el.v2BaseGridPort.getDisplayedRows().filter(r=>r.title?.startsWith('WP11A ')).map(r=>({title:r.title,independent:r.independent,chapterFile:r.chapterFile,logical_id:r.logical_id,pbs:r.pbs})));
@@ -69,8 +82,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   await page.route(acquireRoute,async route=>{
    grantStarted();await grantBlock;await route.continue();
   },{times:1});
-  const marker='<!-- ocr2md:chapter:v1 id="v2:'+initial[1].logical_id+':1" independent="0" -->';
-  const expected=before.text.replace('## WP11A Second',marker+'\n## WP11A Second');
+  const expected=before.text;
   const immediately=await second.evaluate(el=>{
    const port=document.querySelector('#workspace #editor').v2SourcePort;
    el.click();
@@ -95,6 +107,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert.deepEqual((await rows(page)).map(r=>r.independent),[true,false,false]);
   await page.locator('#workspace #undo').click();
   assert.equal((await snapshot(page)).text,expected);
+  assert.deepEqual((await rows(page)).map(r=>r.independent),[true,false,true]);
   await page.locator('#workspace #undo').click();
   during=await snapshot(page);
   assert.equal(during.text,before.text);assert.equal(during.state.dirty,false);
@@ -112,6 +125,11 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   const saved=async text=>page.waitForFunction(t=>{const s=document.querySelector('#workspace #editor')?.v2SourcePort;return s?.getMarkdown()===t&&!s.getState().dirty;},text,{timeout:30000});
   await saved(expected);
   assert.equal(commitCount,1);assert.equal(sqlText(),expected);
+  const sqlState=()=>JSON.parse(execFileSync('python3',['-c',
+    'import sqlite3,sys,json; c=sqlite3.connect(sys.argv[1]+"/ocr2md.v2.sqlite"); print(json.dumps(c.execute("select chapter_state from logical_block where logical_id=?",(int(sys.argv[2]),)).fetchone()))',
+    cfg.folder,String(initial[1].logical_id)],{encoding:'utf8'}))[0];
+  assert.equal(sqlState(),'[2]');
+
   console.log('WP11B_MEMORY_FIRST_PASS',name,'synchronous first click, no initial request, blocked grant, rapid chapter/undo/redo, one idle commit');
   const after=await snapshot(page);assert.deepEqual(after.structure,before.structure);
   assert.equal(after.state.undo,1);
@@ -153,7 +171,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
     el.click();return {text:p.getMarkdown(),state:p.getState()};
   });
   assert(conflict.state.dirty&&!conflict.state.readOnly);
-  assert.notEqual(conflict.text,expected);
+  assert.equal(conflict.text,expected);
   assert(conflict.text.includes('WP11A First'));
 
   await conflictRelease;
@@ -162,6 +180,6 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert((await snapshot(fresh)).state.dirty);
   assert.equal(sqlText(),remote);
   await fresh.waitForTimeout(1200);assert.equal(sqlText(),remote);
-  console.log('WP11B_CONFLICT_PASS',name,'remote commit unchanged, local marker/history retained, no automatic overwrite');
+  console.log('WP11B_CONFLICT_PASS',name,'remote commit unchanged, local chapter state/history retained, no automatic overwrite');
  }finally{await browser?.close();proc.kill();lines.close();}
 }

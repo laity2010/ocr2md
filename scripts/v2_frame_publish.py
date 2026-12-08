@@ -30,6 +30,7 @@ V2_BACKEND_FILES=(
     'scripts/v2_chapter_export.py',
     'scripts/v2_chapter_export_plan.mjs',
     'ui/v2-chapter-boundary.js',
+    'ui/v2-chapter-state.js',
     'scripts/v6_media.py',
     'scripts/v2_logical_contract.py',
     'scripts/v2_md_block.py',

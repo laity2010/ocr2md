@@ -11,6 +11,7 @@ import {filterLogicalAG} from './v2-logical-ag-filter.js';
 import {AG_VIEWS,viewColumns,viewFilter,titleClickLine,usesMdLines,mdLineColumns} from './v2-ag-views.js';
 import {effectiveBlockType} from './v2-live-block-type.js';
 import {chapterStartFormat,projectChapterBoundaries} from './v2-chapter-boundary.js';
+import {snapshotChapterRows} from './v2-chapter-state.js';
 import './v2-ag-views.css';
 import {resolveV2NoteEndpoint,noteMatchColumns} from './v2-note-match.js';
 import {createV2NoteSession} from './v2-note-session.js';
@@ -51,7 +52,7 @@ let bound='',pending=null,active=false,offset=0,selectedTable='mineru_base';
 let startupVerificationSeen=false;
 let lastFocus=null,unsubscribeGridClick=null,wiredGrid=null;
 let logicalState=null,showAllLogical=false,visibleLogicalP=null,renderedSchema='';
-let acknowledged=null,acknowledgedText=null,saveTimer=null,saving=false,saveBlocked=false;
+let acknowledged=null,acknowledgedText=null,acknowledgedChapter=null,saveTimer=null,saving=false,saveBlocked=false;
 let rebuilding=false,leaseTransition=false;
 // D1: revision is a read-only fingerprint of the authoritative logical table.
 // No cross-origin storage, duplicate document, or background SQL writes.
@@ -65,10 +66,11 @@ function rememberRevision(snapshot){
 function forgetRevision(){knownRevision=null;versionEpoch++;}
 const canWrite=()=>!leaseTransition&&leaseState().held&&leaseState().workspace===bound;
 let agView='frame',savedLogicalFilter=null,renderedView='frame';
-let chapterStart='000',chapterIndex=null,chapterProjection=null,chapterNumberInput=null,renderedTitleScope=null;
+let chapterStart='000',chapterIndex=null,chapterStateRef=null,chapterProjection=null,chapterNumberInput=null,renderedTitleScope=null;
 function chapterRows(index){
-  if(chapterIndex!==index||!chapterProjection){
-    chapterIndex=index;chapterProjection=projectChapterBoundaries(index,chapterStart);
+  const state=sourceForNotes()?.getChapterState()??[];
+  if(chapterIndex!==index||chapterStateRef!==state||!chapterProjection){
+    chapterIndex=index;chapterStateRef=state;chapterProjection=projectChapterBoundaries(index,chapterStart,state);
   }
   return chapterProjection.rows;
 }
@@ -106,7 +108,7 @@ function openChapterActions(){
     if(!currentAutoBook(path)||source!==sourceForNotes()||source.getState().dirty||saving||pending||rebuilding){
       status.textContent='请先完成正文空闲保存，再导出章节文件。';return;
     }
-    const initial=source.getMdLineIndex(),start=chapterStart;
+    const initial=source.getMdLineIndex(),start=chapterStart,initialChapterState=source.getChapterState();
     const boundaries=chapterList(initial).map(c=>[c.source_line,c.file]);
     if(!boundaries.length){status.textContent='当前没有章节标题';return;}
     const doc=source.getDoc();
@@ -116,7 +118,7 @@ function openChapterActions(){
     try{
       const [sourceSha256,boundariesSha256]=await Promise.all([chapterDigest(markdown),chapterDigest(JSON.stringify(boundaries))]);
       if(!currentAutoBook(path)||source!==sourceForNotes()||source.getDoc()!==doc||
-         source.getMdLineIndex()!==initial||source.getState().dirty||chapterStart!==start||saving||pending||rebuilding)
+         source.getMdLineIndex()!==initial||source.getChapterState()!==initialChapterState||source.getState().dirty||chapterStart!==start||saving||pending||rebuilding)
         throw Error('正文或章节定界已变化，请重新打开导出');
       const result=await request('chapter-export',path,{method:'POST',
         payload:{workspace:path,confirm:'export-v2-chapters',start,sourceSha256,boundariesSha256}});
@@ -479,6 +481,8 @@ const renderNoteStatus=params=>{
 let renderedDataTable='',renderedRows=[];
 const STRUCT_FIELDS=['parentId','logicalOrder','p','b','s'];
 const textCopy=rows=>new Map(rows.map(r=>[r.logicalId,r.markdownText]));
+const chapterCopy=rows=>new Map(rows.map(r=>[r.logicalId,r.chapterState??'[]']));
+const sameChapter=(rows,baseline)=>baseline instanceof Map&&rows.length===baseline.size&&rows.every(r=>baseline.get(r.logicalId)===(r.chapterState??'[]'));
 const structureCopy=rows=>rows.map(r=>({
   logicalId:r.logicalId,parentId:r.parentId??null,
   logicalOrder:r.logicalOrder,p:r.p,b:r.b,s:r.s}));
@@ -610,7 +614,7 @@ recoveryControl.addEventListener('click',()=>{
   const backup={schema:'ocr2md-v2-edit-recovery/v1',workspace:source.getWorkspace(),
     createdAt:new Date().toISOString(),ownedLF:source.getState().ownedLF,markdown:source.getMarkdown(),
     blocks:source.getBlocks(),structure:source.getStructureRows(),
-    acknowledgedStructure:acknowledged,acknowledgedText:[...(acknowledgedText||new Map())]};
+    acknowledgedStructure:acknowledged,acknowledgedText:[...(acknowledgedText||new Map())],acknowledgedChapter:[...(acknowledgedChapter||new Map())]};
   const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));
   const link=document.createElement('a');link.href=url;link.download='ocr2md-unsaved-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
@@ -621,15 +625,15 @@ const sameText=(rows,baseline)=>baseline instanceof Map&&rows.length===baseline.
 // identity/structure/text, never reinterpret a divergent SQL snapshot.
 async function reconcileDraft(source,snapshot,{deferBaseline=false}={}){
   const remote=composeBlockSource(snapshot);
-  const rows=logicalTextRows(remote.source,remote.blocks);
+  const rows=snapshotChapterRows(logicalTextRows(remote.source,remote.blocks),snapshot);
   const local=source.getBlocks(),current=source.getStructureRows();
   const identity=new Map(local.map(r=>[r.logicalId,[r.baseBlockId,r.blockType]]));
   const identityMatches=rows.length===identity.size&&rows.every(r=>JSON.stringify(identity.get(r.logicalId))===JSON.stringify([r.baseBlockId,r.blockType]));
   const schemaMatches=(snapshot.schema==='v2-logical-md/v3')===source.getState().ownedLF;
-  const matchesCurrent=schemaMatches&&identityMatches&&sameStructure(rows,current)&&sameText(rows,textCopy(local));
-  const matchesBaseline=schemaMatches&&identityMatches&&Array.isArray(acknowledged)&&sameStructure(rows,acknowledged)&&sameText(rows,acknowledgedText);
+  const matchesCurrent=schemaMatches&&identityMatches&&sameStructure(rows,current)&&sameText(rows,textCopy(local))&&sameChapter(rows,chapterCopy(local));
+  const matchesBaseline=schemaMatches&&identityMatches&&Array.isArray(acknowledged)&&sameStructure(rows,acknowledged)&&sameText(rows,acknowledgedText)&&sameChapter(rows,acknowledgedChapter);
   if(matchesCurrent){
-    acknowledged=structureCopy(current);acknowledgedText=textCopy(local);
+    acknowledged=structureCopy(current);acknowledgedText=textCopy(local);acknowledgedChapter=chapterCopy(local);
     source.markPersisted(current);source.markTextPersisted(local);saveBlocked=false;rememberRevision(snapshot);
     return true;
   }
@@ -1063,7 +1067,7 @@ async function rebuildLogicalOnly(){
   // stale debounce before the POST so it cannot race an old CM6 structure
   // commit into the freshly replaced logical table.
   rebuilding=true;clearTimeout(saveTimer);saveTimer=null;
-  acknowledged=null;acknowledgedText=null;saveBlocked=true;
+  acknowledged=null;acknowledgedText=null;acknowledgedChapter=null;saveBlocked=true;
   report('正在仅从 para_blocks 重建逻辑表（覆盖旧逻辑行；原始基础表不变）…','warning');
   try{
     const result=await request('logical-rebuild',path,{method:'POST',
@@ -1082,7 +1086,7 @@ async function rebuildLogicalOnly(){
     report('逻辑表重建未完成：'+error.message+' · 原始基础表未修改','error');
     // Failure after the server commit may leave stale CM6 state. Reset the
     // session and require re-opening the verified workspace, not stale writes.
-    acknowledged=null;acknowledgedText=null;saveBlocked=true;
+    acknowledged=null;acknowledgedText=null;acknowledgedChapter=null;saveBlocked=true;
   }finally{
     rebuilding=false;
   }
@@ -1510,7 +1514,7 @@ async function flushScheduledStructure(){
   else if(autoVisible())scheduleStructureSave(3000);
 }
 async function flushStructure({handoff=false}={}){
-  if(!(handoff?ownsLease():canWrite())||rebuilding||saving||saveBlocked||localDraftConflict||!acknowledged||!acknowledgedText||!bound)return;
+  if(!(handoff?ownsLease():canWrite())||rebuilding||saving||saveBlocked||localDraftConflict||!acknowledged||!acknowledgedText||!acknowledgedChapter||!bound)return;
   const source=$('#workspace #editor')?.v2SourcePort;
   if(!source?.getState().loaded||source.getWorkspace()!==bound)return;
   const current=structureCopy(source.getStructureRows());
@@ -1533,7 +1537,12 @@ async function flushStructure({handoff=false}={}){
     return before!==row.markdownText?
       [{logicalId:row.logicalId,before,after:row.markdownText}]:[];
   });
-  if(!changes.length&&!textChanges.length){
+  const chapterChanges=textRows.flatMap(row=>{
+    const before=acknowledgedChapter.get(row.logicalId),after=row.chapterState??'[]';
+    if(before===undefined)throw Error('CM6 章节出现未知逻辑块');
+    return before!==after?[{logicalId:row.logicalId,before,after}]:[];
+  });
+  if(!changes.length&&!textChanges.length&&!chapterChanges.length){
     source.markPersisted(acknowledged);source.markTextPersisted(textRows);
     return;
   }
@@ -1551,11 +1560,11 @@ async function flushStructure({handoff=false}={}){
         .map(r=>({logicalId:r.logicalId,before:acknowledgedText.get(r.logicalId)}));
       const result=await request('structure-commit',workspace,{method:'POST',
         payload:{workspace,confirm:'commit-v2-owned-structure',changes,textChanges,
-          expectedStructure:acknowledged,expectedBoundaryText}});
-      if(!result?.saved||result.changedRows!==changes.length||result.textChangedRows!==textChanges.length)
+          expectedStructure:acknowledged,expectedBoundaryText,chapterChanges}});
+      if(!result?.saved||result.changedRows!==changes.length||result.textChangedRows!==textChanges.length||result.chapterChangedRows!==chapterChanges.length)
         throw Error('SQL 真实换行归组原子写入回执不完整');
       if(bound!==workspace||source.getWorkspace()!==workspace)return;
-      acknowledged=current;acknowledgedText=textCopy(textRows);
+      acknowledged=current;acknowledgedText=textCopy(textRows);acknowledgedChapter=chapterCopy(textRows);
       source.markPersisted(current);source.markTextPersisted(textRows);
     }else{
     if(changes.length){
@@ -1566,18 +1575,18 @@ async function flushStructure({handoff=false}={}){
       acknowledged=current;
       source.markPersisted(current);
     }
-    if(textChanges.length){
+    if(textChanges.length||chapterChanges.length){
       const result=await request('md-commit',workspace,{method:'POST',
         payload:{workspace,confirm:owned?'commit-v2-owned-md':'commit-v2-md',changes:textChanges,
-          ...(owned?{expectedStructure:acknowledged}:{})}});
-      if(!result?.saved||result.changedRows!==textChanges.length)throw Error('SQL MD Block 写入回执不完整');
+          ...(owned?{expectedStructure:acknowledged,chapterChanges}:{})}});
+      if(!result?.saved||result.changedRows!==textChanges.length||(owned&&result.chapterChangedRows!==chapterChanges.length))throw Error('SQL MD Block 写入回执不完整');
       if(bound!==workspace||source.getWorkspace()!==workspace)return;
-      acknowledgedText=new Map(textRows.map(r=>[r.logicalId,r.markdownText]));
+      acknowledgedText=textCopy(textRows);acknowledgedChapter=chapterCopy(textRows);
       source.markTextPersisted(textRows);
     }
     }
     forgetRevision();
-    report(`✓ SQLite 已保存 · PBS ${changes.length} 行 / MD Block ${textChanges.length} 行 · Raw Block 未改变`,'ok');
+    report(`✓ SQLite 已保存 · PBS ${changes.length} 行 / MD Block ${textChanges.length} 行 / 章节 ${chapterChanges.length} 行 · Raw Block 未改变`,'ok');
   }catch(error){
     saveBlocked=true;
     report('WP10 SQL 写回失败，CM6 内存已保留：'+error.message+' · 后续编辑/撤销可重试','error');
@@ -1653,7 +1662,8 @@ async function ensureBase(path,{startup=false}={}){
     bound=path;
     autoEpoch++;autoTouched=Date.now();autoForced=false;
     leaseTransition=false;syncLeaseUI();
-    if(!alreadyOpen){acknowledged=structureCopy(port.getStructureRows());acknowledgedText=textCopy(port.getBlocks());}
+    if(!alreadyOpen){acknowledged=structureCopy(port.getStructureRows());acknowledgedText=textCopy(port.getPersistedBlocks());acknowledgedChapter=chapterCopy(port.getPersistedBlocks());
+      if(port.getState().dirty){localDraftPending=true;scheduleStructureSave();}}
     // PDF evidence is separate and strictly read-only; never discard live
     // CM6 edits or verified SQL because a PDF is absent or ambiguous.
     const pdfPort=$('#workspace .ocr-preview-pdf-host')?.v2PDFPort;
@@ -1755,20 +1765,21 @@ document.addEventListener('v2-cm-protected-separator',()=>
 document.addEventListener('v2-cm-session',event=>{
   const {kind,dirty,blocks,localDraft}=event.detail||{};
   if(kind==='clear'||kind==='load'){localDraftPending=false;localDraftConflict=false;if(kind==='clear')queueMicrotask(refreshChapterNavigation);}
-  if(kind==='clear'){renderedTitleScope=null;chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;clearTimeout(saveTimer);saveTimer=null;}
+  if(kind==='clear'){renderedTitleScope=null;chapterIndex=null;chapterProjection=null;chapterStart='000';if(chapterNumberInput)chapterNumberInput.value=chapterStart;rememberRevision(null);resetMedia();paintBreak(null,[]);paintLatex(null,[]);lastFocus=null;acknowledged=null;acknowledgedText=null;acknowledgedChapter=null;clearTimeout(saveTimer);saveTimer=null;}
   if(kind==='load'){
     queueMicrotask(refreshChapterNavigation);
     const port=$('#workspace #editor')?.v2SourcePort;
     acknowledged=structureCopy(port?.getStructureRows()||[]);
-    acknowledgedText=textCopy(port?.getBlocks()||[]);
+    acknowledgedText=textCopy(port?.getPersistedBlocks()||[]);acknowledgedChapter=chapterCopy(port?.getPersistedBlocks()||[]);
+    if(dirty){localDraftPending=true;scheduleStructureSave();}
   }
-  if(['load','clear','saved','edit','structure'].includes(kind))recoveryControl.hidden=!dirty;
+  if(['load','clear','saved','edit','structure','chapter'].includes(kind))recoveryControl.hidden=!dirty;
   if(kind==='saved'&&!dirty){localDraftPending=false;localDraftConflict=false;}
   if(kind==='saved'&&agView==='note-match'&&active&&logicalState&&selectedTable==='logical_block')renderGrid(logicalState);
-  if(kind==='structure'||kind==='edit'){
+  if(kind==='structure'||kind==='edit'||kind==='chapter'){
     autoActivity();
     selectedMedia=null;
-    overlayCMStructure();
+    if(kind!=='chapter')overlayCMStructure();
     if(active&&selectedTable==='logical_block'&&logicalState)renderGrid(logicalState);
     if(localDraft||sourceForNotes()?.getState().ownedLF)localDraftPending=true;
     if(!dirty){localDraftPending=false;localDraftConflict=false;}

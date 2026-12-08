@@ -118,7 +118,7 @@ def plan(snapshot,start,expected):
     if not isinstance(expected,str) or not DIGEST.fullmatch(expected):raise ValueError('章节定界校验无效')
     node=os.environ.get('OCR2MD_NODE') or shutil.which('node',path=os.environ.get('PATH',os.defpath)+':/opt/homebrew/bin:/usr/local/bin')
     if not node:raise ValueError('章节定界运行环境不可用')
-    raw={k:snapshot[k] for k in ('schema','markdown','segments')}
+    raw={k:snapshot[k] for k in ('schema','markdown','segments','chapterStateSchema','chapterStates') if k in snapshot}
     try:
         proc=subprocess.run([node,str(Path(__file__).with_name('v2_chapter_export_plan.mjs'))],
           input=json.dumps({'snapshot':raw,'start':start},ensure_ascii=False),encoding='utf-8',

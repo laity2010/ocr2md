@@ -38,6 +38,7 @@ PRE_PBS_LOGICAL_COLS=LEGACY_LOGICAL_COLS+('block_type',)
 OLD_PBS_LOGICAL_COLS=PRE_PBS_LOGICAL_COLS+('p','b','s')
 LOGICAL_COLS=('logical_id','base_blockid','parent_id','logical_order',
     'md_block','block_type','p','b','s','raw_path')
+CHAPTER_LOGICAL_COLS=LOGICAL_COLS+('chapter_state',)
 BLOCK_LISTS=('preproc_blocks','discarded_blocks','para_blocks')
 COLUMNS=('blockid','source_path','source_sha256','page_index','page_number',
     'block_group','page_block_index','source_json_path','block_type','mineru_index',
@@ -103,9 +104,9 @@ def assert_schema(db, *, allow_legacy=False):
         raise BaseError(409,'现有 SQLite 基础表结构不兼容，拒绝覆盖')
     # Only the verified WP03 five-column table may be migrated in place.
     columns=tuple(row[1] for row in db.execute('PRAGMA table_info(logical_block)'))
-    if columns!=LOGICAL_COLS and not (allow_legacy and columns in (LEGACY_LOGICAL_COLS,PRE_PBS_LOGICAL_COLS,OLD_PBS_LOGICAL_COLS)):
+    if columns not in (LOGICAL_COLS,CHAPTER_LOGICAL_COLS) and not (allow_legacy and columns in (LEGACY_LOGICAL_COLS,PRE_PBS_LOGICAL_COLS,OLD_PBS_LOGICAL_COLS)):
         raise BaseError(409,'现有 SQLite 逻辑表结构不兼容，禁止将其当作当前逻辑状态')
-    if columns==LOGICAL_COLS:
+    if columns in (LOGICAL_COLS,CHAPTER_LOGICAL_COLS):
         try:validate_pbs([dict(r) for r in db.execute('SELECT logical_id,p,b,s FROM logical_block')])
         except ValueError as err:raise BaseError(409,'现有逻辑 PBS 状态不合法：'+str(err)) from err
     record=db.execute('SELECT block_json,record_kind FROM mineru_base WHERE blockid=0').fetchone()
@@ -427,13 +428,15 @@ def existing_markdown(folder:Path, *, revision_only=False):
         db.row_factory=sqlite3.Row
         db.execute('BEGIN')
         schema=OWNED_FORMAT if is_owned_lf(db) else FORMAT
-        query=('SELECT logical_id,base_blockid,parent_id,logical_order,md_block,block_type,p,b,s '
+        columns=tuple(r[1] for r in db.execute('PRAGMA table_info(logical_block)'))
+        has_chapters=columns==CHAPTER_LOGICAL_COLS
+        query=('SELECT logical_id,base_blockid,parent_id,logical_order,md_block,block_type,p,b,s'+(',chapter_state ' if has_chapters else ' ')+
                'FROM logical_block ORDER BY logical_order,logical_id')
         if revision_only:
             # Avoid decoding the potentially huge immutable MinerU archive or
             # constructing MDLine projections for a small revision response.
             # Full schema, PBS and lossless validation still gate every refresh.
-            if tuple(r[1] for r in db.execute('PRAGMA table_info(logical_block)'))!=LOGICAL_COLS:
+            if columns not in (LOGICAL_COLS,CHAPTER_LOGICAL_COLS):
                 raise BaseError(409,'现有 SQLite 逻辑表结构不兼容')
             return {'revision':logical_revision(schema,db.execute(query))}
         assert_schema(db)
@@ -448,6 +451,9 @@ def existing_markdown(folder:Path, *, revision_only=False):
             if result['schema']==OWNED_FORMAT:
                 result['mdLines']=mdline_type_rows(originals,snapshot=result)
                 result['mdlineSha256']=mdline_attributes_digest(result)
+                if has_chapters:
+                    result['chapterStateSchema']=1
+                    result['chapterStates']=chapter_snapshot(rows,result['mdLines'])
         except ValueError as error:
             raise BaseError(409,'逻辑表无法无损重构：'+str(error)) from error
         return result
@@ -842,10 +848,62 @@ def existing_pdf_map(folder:Path):
         except PDFProjectionError as err:raise BaseError(409,str(err)) from err
 
 STRUCTURE_FIELDS=('parentId','logicalOrder','p','b','s')
+def chapter_offsets(value):
+    try:
+        data=json.loads(value)
+        if not isinstance(data,list) or any(type(n) is not int or n<0 for n in data) or data!=sorted(set(data)) or compact(data)!=value:
+            raise ValueError()
+        return data
+    except (ValueError,TypeError):raise BaseError(422,'章节状态格式无效')
+
+def chapter_snapshot(rows,lines):
+    titles={(r['logical_id'],r['line_offset']) for r in lines if r['line_type']=='title'}
+    result=[]
+    for row in rows:
+        offsets=chapter_offsets(row['chapter_state'])
+        if any((row['logical_id'],offset) not in titles for offset in offsets):
+            raise BaseError(409,'章节状态无法定位到当前标题')
+        if offsets:result.append({'logicalId':row['logical_id'],'chapterState':row['chapter_state']})
+    return result
+
+def chapter_delta(payload,owned):
+    if 'chapterChanges' not in payload:return None
+    items=payload['chapterChanges']
+    if not owned or not isinstance(items,list) or len(items)>10000:raise BaseError(422,'章节状态事务无效')
+    seen=set()
+    for item in items:
+        if not isinstance(item,dict) or set(item)!={'logicalId','before','after'} or type(item['logicalId']) is not int or item['logicalId']<1 or item['logicalId'] in seen or item['before']==item['after']:
+            raise BaseError(422,'章节状态差量无效')
+        seen.add(item['logicalId'])
+        chapter_offsets(item['before']);chapter_offsets(item['after'])
+    return items
+
+def chapter_write_begin(db,delta):
+    columns=tuple(r[1] for r in db.execute('PRAGMA table_info(logical_block)'))
+    if delta is None:
+        if columns==CHAPTER_LOGICAL_COLS:raise BaseError(409,'旧客户端不支持章节状态，请刷新')
+        return
+    if columns==LOGICAL_COLS:
+        assert_write_scope(db,migration=True)
+        db.execute("ALTER TABLE logical_block ADD COLUMN chapter_state TEXT NOT NULL DEFAULT '[]'")
+    for item in delta:
+        row=db.execute('SELECT chapter_state FROM logical_block WHERE logical_id=?',(item['logicalId'],)).fetchone()
+        if not row or row['chapter_state']!=item['before']:raise BaseError(409,'章节状态已变化，保留 CM6 草稿')
+
+def chapter_write_end(db,delta):
+    if delta is None:return
+    db.executemany('UPDATE logical_block SET chapter_state=? WHERE logical_id=?',
+        [(item['after'],item['logicalId']) for item in delta])
+    rows=db.execute('SELECT * FROM logical_block ORDER BY logical_order').fetchall()
+    if any(r['chapter_state']!='[]' for r in rows):
+        try:chapter_snapshot(rows,mdline_type_rows(from_sql_rows(rows)))
+        except ValueError as err:raise BaseError(409,'章节状态未通过 MDLine 核验') from err
+
 def commit_md(folder:Path,payload,common):
     """WP10: optimistic per-row MD Block edit, no base or structure mutation."""
     owned=payload.get('confirm')=='commit-v2-owned-md'
-    expected_keys={'workspace','confirm','changes'}|({'expectedStructure'} if owned else set())
+    chapters=chapter_delta(payload,owned)
+    expected_keys={'workspace','confirm','changes'}|({'expectedStructure'} if owned else set())|({'chapterChanges'} if chapters is not None else set())
     if payload.get('confirm') not in ('commit-v2-md','commit-v2-owned-md') or set(payload)!=expected_keys:
         raise BaseError(422,'MD Block 事务确认或字段不完整')
     if owned:
@@ -858,7 +916,7 @@ def commit_md(folder:Path,payload,common):
                     row['parentId'] is not None and type(row['parentId']) is not int):
                 raise BaseError(422,'真实换行结构快照无效')
     changes=payload['changes']
-    if not isinstance(changes,list) or not 1<=len(changes)<=1000:
+    if not isinstance(changes,list) or len(changes)>1000 or not (changes or chapters):
         raise BaseError(422,'MD Block 修改行数无效')
     seen=set();total=0
     for item in changes:
@@ -888,6 +946,7 @@ def commit_md(folder:Path,payload,common):
             db.execute('BEGIN IMMEDIATE')
             assert_schema(db)
             assert_write_scope(db)
+            chapter_write_begin(db,chapters)
             if owned!=is_owned_lf(db):
                 raise BaseError(409,'正文协议与数据库不一致，请刷新；拒绝旧客户端修改真实换行')
             if owned:
@@ -907,11 +966,12 @@ def commit_md(folder:Path,payload,common):
                     to_markdown(from_sql_rows(db.execute('SELECT * FROM logical_block ORDER BY logical_order')),format=OWNED_FORMAT)
                 except ValueError as error:
                     raise BaseError(409,'真实换行正文不满足块归属：'+str(error)) from error
+            chapter_write_end(db,chapters)
             db.commit()
         except BaseException:
             db.rollback()
             raise
-    return {'saved':True,'changedRows':len(changes),'baseChanged':False}
+    return {'saved':True,'changedRows':len(changes),'baseChanged':False,**({'chapterChangedRows':len(chapters)} if chapters is not None else {})}
 
 SYNTHETIC_ID_MIN=2**48
 SYNTHETIC_ID_MAX=2**49-1
@@ -927,10 +987,11 @@ def commit_structure(folder:Path,payload,common):
     if payload.get('confirm')=='commit-v2-owned-inventory':
         raise BaseError(409,'显式分割及逻辑块库存增删已退役')
     owned=payload.get('confirm')=='commit-v2-owned-structure'
+    chapters=chapter_delta(payload,owned)
     if payload.get('confirm') not in ('commit-v2-structure','commit-v2-owned-structure'):
         raise BaseError(422,'缺少 V2 结构事务确认')
     if owned:
-        if set(payload)!={'workspace','confirm','changes','textChanges','expectedStructure','expectedBoundaryText'}:
+        if set(payload)!=({'workspace','confirm','changes','textChanges','expectedStructure','expectedBoundaryText'}|({'chapterChanges'} if chapters is not None else set())):
             raise BaseError(422,'真实换行归组事务字段不完整')
         text_changes=payload['textChanges']
         if not isinstance(text_changes,list) or len(text_changes)>1000:
@@ -984,6 +1045,7 @@ def commit_structure(folder:Path,payload,common):
         db.execute('BEGIN IMMEDIATE')
         assert_schema(db)
         assert_write_scope(db)
+        chapter_write_begin(db,chapters)
         if owned!=is_owned_lf(db):
             raise BaseError(409,'真实换行归组需 WP23F 原子正文/结构协议')
         old={r['logical_id']:dict(r) for r in db.execute(
@@ -1056,8 +1118,9 @@ def commit_structure(folder:Path,payload,common):
         except ValueError as err:raise BaseError(409,'结构事务被拒绝：'+str(err)) from err
         if list(db.execute('PRAGMA foreign_key_check(logical_block)')):
             raise BaseError(409,'结构事务破坏基础块引用')
+        chapter_write_end(db,chapters)
         db.commit()
-        return {'saved':True,'changedRows':len(changes),'logicalCount':len(records),**({'textChangedRows':len(text_changes)} if owned else {})}
+        return {'saved':True,'changedRows':len(changes),'logicalCount':len(records),**({'textChangedRows':len(text_changes)} if owned else {}),**({'chapterChangedRows':len(chapters)} if chapters is not None else {})}
 
 
 def media_dispatch(operation,method,folder,payload,query,common):

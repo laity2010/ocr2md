@@ -80,7 +80,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert(Math.abs(await readScroll()-top)<=70,'second checkbox changed viewport');
   await page.waitForFunction(()=>{
     const p=document.querySelector('#workspace #editor').v2SourcePort;
-    return !p.getState().dirty&&p.getMarkdown().match(/independent="0"/g)?.length===2;
+    return !p.getState().dirty&&p.getChapterState().length===2&&!p.getMarkdown().includes('ocr2md:chapter:v1');
   },null,{timeout:30000});
   await page.waitForTimeout(1700);
   const post=await readScroll();
@@ -91,6 +91,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   assert.equal(obs.focuses.length,0,'false navigation '+JSON.stringify(obs.focuses));
   assert.equal(await caret(),'# WP11C First');
   assert.deepEqual((await snapshot(page)).structure,before.structure);
+  assert.equal((await snapshot(page)).text,before.text);
   await grid.locator('.ag-body-horizontal-scroll-viewport').evaluate(el=>{el.scrollLeft=0;});
   const actual=grid.locator('.ag-cell[col-id="md_line"]').filter({hasText:'## WP11C 100'});
   await actual.click();

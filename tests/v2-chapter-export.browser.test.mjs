@@ -65,7 +65,7 @@ for(const [name,engine] of [['chromium',chromium],['ipad-webkit',webkit]]){
   await grid.getByRole('checkbox',{name:'WP11D Second 章节',exact:true}).click();
   await page.waitForFunction(()=>{
     const p=document.querySelector('#workspace #editor').v2SourcePort;
-    return !p.getState().dirty&&p.getMarkdown().includes('independent="0"');
+    return !p.getState().dirty&&p.getChapterState().length===1&&!p.getMarkdown().includes('ocr2md:chapter:v1');
   },null,{timeout:30000});
   await released;
   const origin='http://localhost:'+cfg.port;

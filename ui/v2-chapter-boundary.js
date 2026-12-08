@@ -1,4 +1,4 @@
-/** WP11A. V2 adapter of Main chapterAssignments/chapterStartFormat.
+/** WP11E. V2 adapter of Main chapterAssignments/chapterStartFormat.
  * Only the current common MD Line index is authoritative.
  * The .cmd.chapter.md naming follows Main wcp-chapter-files.js.
  * No editable chapter document or table is created here.
@@ -38,20 +38,21 @@ export function chapterAssignments(rows,startNumber=0){
 
 
 const markerPattern=/^<!-- ocr2md:chapter:v1 id="v2:(\d+):(\d+)" independent="([01])" -->$/u;
-const marker=(index,row)=>{
+export const legacyChapterMarker=(index,row)=>{
   const previous=index.atSourceLine(row.source_line-1);
   if(!previous||previous.logical_id!==row.logical_id)return null;
   const match=markerPattern.exec(previous.md_line);
   return match&&Number(match[1])===row.logical_id?
     {row:previous,serial:Number(match[2]),independent:match[3]==='1'}:null;
 };
-export function projectChapterBoundaries(index,start='000'){
+export function projectChapterBoundaries(index,start='000',state=null){
   if(!index?.rows||!index.makeRef)throw Error('章节定界需要当前 MD Line 索引');
+  const unchecked=state===null?null:new Set(state.map(r=>r.logicalId+'/'+r.lineOffset));
   const titles=index.rows.filter(row=>row.line_type==='title').map((row,i)=>{
-    const saved=marker(index,row);
+    const saved=state===null?legacyChapterMarker(index,row):null;
     return {...row,id:row.logical_id+'/'+row.line_offset,
       title:row.md_line.replace(/^#{1,6}\s*/u,'').replace(/\s+#+\s*$/u,'').trim(),
-      independent:i===0||saved?.independent!==false,
+      independent:i===0||(unchecked?!unchecked.has(row.logical_id+'/'+row.line_offset):saved?.independent!==false),
       chapter_first:i===0,chapter_ref:index.makeRef(row.source_line)};
   });
   const chapters=chapterAssignments(titles,start);
@@ -63,39 +64,14 @@ export function projectChapterBoundaries(index,start='000'){
       source_line:titles[c.firstHeadingIndex].source_line}))),
     rows:Object.freeze(index.rows.map(row=>byLine.get(row.source_line)||row))});
 }
-export function planChapterBoundary(index,ref,checked){
-  const row=index?.resolve(ref);
-  if(!row||row.line_type!=='title'||typeof checked!=='boolean')
-    throw Error('章节标题已经变化，请重新选择');
-  const first=index.rows.find(r=>r.line_type==='title');
-  if(first===row)throw Error('首个标题必须作为章节起点');
-  const saved=marker(index,row);
-  if((saved?.independent??true)===checked)return [];
-  let serial=saved?.serial;
-  if(!saved){
-    // Serial lives in the annotation, not in an unstable source line/PBS.
-    // Multiple headings in one logical block may each own a marker.
-    serial=1;
-    for(const r of index.forBlock(row.logical_id)){
-      const m=markerPattern.exec(r.md_line);
-      if(m&&Number(m[1])===row.logical_id)serial=Math.max(serial,Number(m[2])+1);
-    }
-  }
-  if(!Number.isSafeInteger(serial)||serial<1)throw Error('章节标定 ID 无效');
-  const html='<!-- ocr2md:chapter:v1 id="v2:'+row.logical_id+':'+serial+'" independent="'+(checked?1:0)+'" -->';
-  const target=saved?.row??row;
-  return [Object.freeze({ref:index.makeRef(target.source_line),beforeText:target.md_line,
-    afterText:saved?html:html+'\n'+row.md_line})];
-}
-
 /** Same chapter boundaries and filenames as AG, without internal markers.
  * Retain pre-title material, other content and exact LF boundaries. */
-export function planChapterFiles(index,source,start='000'){
+export function planChapterFiles(index,source,start='000',state=null){
   if(typeof source!=='string'||index.rows.map(r=>r.md_line+'\n').join('')!==source)
     throw Error('章节正文与当前 MD Line 不一致');
-  const projection=projectChapterBoundaries(index,start);
+  const projection=projectChapterBoundaries(index,start,state);
   if(!projection.chapters.length)throw Error('文档没有章节标题');
-  const markers=new Set(projection.titles.map(row=>marker(index,row)?.row.source_line).filter(Boolean));
+  const markers=new Set(state===null?projection.titles.map(row=>legacyChapterMarker(index,row)?.row.source_line).filter(Boolean):[]);
   const chapters=projection.chapters;
   const files=chapters.map((chapter,i)=>{
     const from=i===0?1:chapter.source_line;
