@@ -1,1 +1,3 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"48eedacceb474a2bb719855b142d4c04","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"777ba267aedc09c0b91a573e1732fb84e5df353a","event":"START","utc":"2026-12-08T01:24:47.901653+00:00","wp":"WP11E","goal":"章节状态迁入CM6 StateField及logical_block chapter_state；先隔离验证旧有效CMD无损退役、标题锚点映射及原生历史、SQL原子旧值校验和导出；保留两表、UI及PDF，未完成验收不发布不改用户库","retrospective":false}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"48eedacceb474a2bb719855b142d4c04","branch":"refs/heads/experiment/lab-ocr-v2","baseline":"777ba267aedc09c0b91a573e1732fb84e5df353a","event":"RUN_START","utc":"2026-12-08T01:26:56.344101+00:00","phase":"wp11e-isolated-state","step":"92dd941727584432b9a181f8e24486da"}
