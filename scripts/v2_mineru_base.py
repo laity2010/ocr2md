@@ -407,6 +407,11 @@ def logical_revision(schema, rows):
     digest=hashlib.sha256(schema.encode('utf-8')+b'\n')
     count=0
     for row in rows:
+        # SQLite may store a BLOB in a TEXT column. Reject it before hashing
+        # so both the revision probe and full snapshot report a data conflict.
+        for key,value in zip(row.keys(),row):
+            if isinstance(value,bytes) or (key in ('md_block','block_type','chapter_state') and not isinstance(value,str)):
+                raise BaseError(409,f'逻辑块来源或文本无效：logical_id={row["logical_id"]}，字段={key}')
         digest.update(compact(tuple(row)).encode('utf-8')+b'\n')
         count+=1
     if not count:raise BaseError(409,'逻辑表尚未初始化，请重新打开已保存的工作目录')
