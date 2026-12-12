@@ -76,7 +76,9 @@ class LeaseHTTPTests(unittest.TestCase):
         self.assertEqual(code,200,result)
         self.assertTrue(result['created']);self.assertFalse(result['replaced'])
         self.assertEqual(self.get('import',payload={'confirm':'import-mineru-base'})[0],409)
-        self.assertEqual(self.get('edit-acquire')[0],200)
+        code,grant=self.get('edit-acquire')
+        self.assertEqual(code,200)
+        self.assertEqual(self.get('edit-release',token=grant['token'])[0],200)
 
 def serve_fixture():
     from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
