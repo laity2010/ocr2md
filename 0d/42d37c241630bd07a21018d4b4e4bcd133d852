@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"0d42d37c241630bd07a21018d4b4e4bcd133d852","event":"START","utc":"2026-12-12T13:39:55.050367+00:00","wp":"DOT-WP02-SQLITE","goal":"拒绝损坏 SQLite 行并返回 409；不修改 schema、有效摘要、既有数据或发布入口。","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"0d42d37c241630bd07a21018d4b4e4bcd133d852","event":"RUN_START","utc":"2026-12-12T13:40:11.212344+00:00","phase":"构建与定向验收 DOT-WP02-SQLITE","step":"9c5aebced16c4cd2b5496a4c3fc95b0f"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"0d42d37c241630bd07a21018d4b4e4bcd133d852","event":"RUN_EXIT","utc":"2026-12-12T13:41:19.326032+00:00","phase":"构建与定向验收 DOT-WP02-SQLITE","step":"9c5aebced16c4cd2b5496a4c3fc95b0f","exit_code":0}
