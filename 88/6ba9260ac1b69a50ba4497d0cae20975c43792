@@ -3,3 +3,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"bb217732c75141ce896f86cbda93554d","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"bb217732c75141ce896f86cbda93554d","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"886ba9260ac1b69a50ba4497d0cae20975c43792","event":"RUN_START","utc":"2026-12-12T13:42:31.325468+00:00","phase":"构建与定向验收 DOT-WP02-LEASE","step":"21d40a517638425ab8e1d79c346e8131"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"bb217732c75141ce896f86cbda93554d","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"886ba9260ac1b69a50ba4497d0cae20975c43792","event":"RUN_EXIT","utc":"2026-12-12T13:44:08.234112+00:00","phase":"构建与定向验收 DOT-WP02-LEASE","step":"21d40a517638425ab8e1d79c346e8131","exit_code":0}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"bb217732c75141ce896f86cbda93554d","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"886ba9260ac1b69a50ba4497d0cae20975c43792","event":"END","utc":"2026-12-12T13:44:59.980664+00:00","result":"PASS","commit":"0f8566d0fc15ab37c7f2dd9de6817b8a9bc7f020","evidence":"双轮编辑权各 3/3；定向 Node 12/12 和 Python 49/49；含 Chromium 和 WebKit 模拟，不代替 iPad 实机。；远端隔离分支已核对，无线上发布。","release":"NONE","remote_ref":"refs/heads/verify/dot-wp01-02-20261212"}
