@@ -3,3 +3,5 @@ FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/h
 FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"0d42d37c241630bd07a21018d4b4e4bcd133d852","event":"RUN_START","utc":"2026-12-12T13:40:11.212344+00:00","phase":"构建与定向验收 DOT-WP02-SQLITE","step":"9c5aebced16c4cd2b5496a4c3fc95b0f"}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"0d42d37c241630bd07a21018d4b4e4bcd133d852","event":"RUN_EXIT","utc":"2026-12-12T13:41:19.326032+00:00","phase":"构建与定向验收 DOT-WP02-SQLITE","step":"9c5aebced16c4cd2b5496a4c3fc95b0f","exit_code":0}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"65f8f1e644114ab3bf35305b565352dd","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"0d42d37c241630bd07a21018d4b4e4bcd133d852","event":"END","utc":"2026-12-12T13:42:04.546098+00:00","result":"PASS","commit":"886ba9260ac1b69a50ba4497d0cae20975c43792","evidence":"V2 正式构建成功；Markdown 回读 6/6、MinerU 导入与保护 12/12。；远端隔离分支已核对，无线上发布。","release":"ISOLATED","remote_ref":"refs/heads/verify/dot-wp01-02-20261212"}
