@@ -1,0 +1,1 @@
+FEDERAL_BUILD_EVENT_V1 {"id":"bb217732c75141ce896f86cbda93554d","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"886ba9260ac1b69a50ba4497d0cae20975c43792","event":"START","utc":"2026-12-12T13:42:16.608438+00:00","wp":"DOT-WP02-LEASE","goal":"编辑权测试结束时显式释放租约，避免目录 inode 复用令测试误报；不改变产品的锁逻辑。","retrospective":false}
