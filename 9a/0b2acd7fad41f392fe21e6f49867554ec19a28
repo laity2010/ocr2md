@@ -1,3 +1,5 @@
 FEDERAL_BUILD_EVENT_V1 {"id":"32b53c7c63eb4b9c8adf18bd0f822303","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"9a0b2acd7fad41f392fe21e6f49867554ec19a28","event":"START","utc":"2026-12-12T13:38:02.709855+00:00","wp":"DOT-WP01-FRAME","goal":"修复 Frame 隔离测试误取插件；保留全部原断言，不改变运行代码。","retrospective":false}
 
 FEDERAL_BUILD_EVENT_V1 {"id":"32b53c7c63eb4b9c8adf18bd0f822303","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"9a0b2acd7fad41f392fe21e6f49867554ec19a28","event":"RUN_START","utc":"2026-12-12T13:38:18.853880+00:00","phase":"构建与定向验收 DOT-WP01-FRAME","step":"1bdc75a683194a3ba01dc21c824cded2"}
+
+FEDERAL_BUILD_EVENT_V1 {"id":"32b53c7c63eb4b9c8adf18bd0f822303","branch":"refs/heads/verify/dot-wp01-02-20261212","baseline":"9a0b2acd7fad41f392fe21e6f49867554ec19a28","event":"RUN_EXIT","utc":"2026-12-12T13:38:56.669468+00:00","phase":"构建与定向验收 DOT-WP01-FRAME","step":"1bdc75a683194a3ba01dc21c824cded2","exit_code":0}
