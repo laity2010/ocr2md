@@ -40,7 +40,9 @@ const {default:config}=await import(pathToFileURL(resolve(here,'labs/lab-ocr-v2/
 assert.equal(config.base,'/labs/lab-ocr-v2/');
 assert.equal(config.root.replace(/\/$/,''),resolve(here,'ui/frame'));
 assert.equal(config.build.outDir.replace(/\/$/,''),resolve(here,'labs/lab-ocr-v2/dist'));
-const plugin=config.plugins[0];
+const adapters=config.plugins.filter(plugin=>plugin?.name==='v2-frame-base-import-adapter');
+assert.equal(adapters.length,1,'expected exactly one V2 Frame adapter');
+const [plugin]=adapters;
 const source=readFileSync(resolve(here,'ui/frame/index.html'),'utf8');
 const html=plugin.transformIndexHtml.handler(source);
 assert(html.includes('OCR2MD lab-ocr-v2</a>'));
